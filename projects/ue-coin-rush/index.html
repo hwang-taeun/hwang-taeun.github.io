@@ -1,0 +1,331 @@
+---
+title: 언리얼 엔진 멀티플레이 게임 개발과 오라클 클라우드 서비스 (Coin Rush)
+short_title: UE 멀티플레이 게임 Coin Rush
+type: project
+anchor: ue-coin-rush
+order: 220
+featured: false
+summary: UE 5.8 데디케이티드 서버를 무료 OCI VM에 배포하고, 설치형과 브라우저(Pixel Streaming) 두 가지 방식으로 서비스
+problem: >-
+  게임 서버는 웹 서버와 달리 UDP로 초당 30번씩 상태를 주고받고, 서버가 판정 권한을 가져야 합니다.
+  이를 직접 구현하고 운영해 보려 했지만, 런처 버전 엔진으로는 리눅스 데디케이티드 서버를 만들 수 없었고 서버 예산도 없었습니다.
+action: >-
+  UE 5.8.4를 소스에서 빌드해 리눅스 서버를 크로스 컴파일하고, 오라클 클라우드 무료 VM(1GB)에 systemd·nftables·Prometheus/Grafana로 운영 환경을 구성했습니다.
+  C++로 서버 판정 코인 게임(리플리케이션, RPC, 라운드 타이머, HUD)을 만들고, Inno Setup 설치 파일과 Pixel Streaming 2(시그널링 + TURN) 브라우저 플레이를 붙였습니다.
+result: >-
+  설치형 클라이언트와 브라우저 모두 인터넷을 통해 OCI 서버에 접속해 플레이할 수 있습니다.
+  게임 서버, TURN, 시그널링, 모니터링 5개 서비스를 1GB 무료 VM 하나로 운영하며, 설치 파일은 3.1GB에서 355MB로 줄였습니다.
+link_label: UE 멀티플레이 게임 Coin Rush
+skill_group: "게임 서버 · 언리얼 엔진"
+skill_order: 10
+skill: "언리얼 엔진 데디케이티드 서버 — 소스 빌드, 리눅스 크로스 컴파일, OCI 배포·systemd·방화벽"
+toc_label: "UE 데디케이티드 서버 배포"
+---
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>언리얼 엔진 멀티플레이 게임 개발과 오라클 클라우드 서비스 (Coin Rush) — 황태운</title>
+  <meta name="description" content="UE 5.8 소스 빌드로 리눅스 데디케이티드 서버를 만들어 오라클 클라우드 무료 VM에 배포하고, 설치 파일과 Pixel Streaming 브라우저 플레이로 서비스한 과정" />
+  <meta name="theme-color" content="#1a73e8" />
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="stylesheet" href="../../assets/style.css" />
+  <link rel="stylesheet" href="../../assets/side-toc.css" />
+  <style>
+    .table-wrap { overflow-x: auto; margin: 0.6rem 0 1rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+    th, td { border: 1px solid var(--border); padding: 0.5rem 0.7rem; text-align: left; vertical-align: top; }
+    th { background: var(--accent-soft); color: var(--accent); font-weight: 700; white-space: nowrap; }
+    pre { overflow-x: auto; }
+    .diagram { font-size: 0.85rem; line-height: 1.45; }
+    .screenshot { margin: 0.8rem 0 1.2rem; }
+    .screenshot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; }
+    .screenshot figcaption { margin-top: 0.4rem; color: var(--muted); font-size: 0.88rem; }
+    .note { background: var(--accent-soft); border-left: 4px solid var(--accent); padding: 12px 16px; border-radius: 6px; margin: 1.2em 0; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.7rem; margin: 1rem 0 1.4rem; }
+    .stat { border: 1px solid var(--border); border-radius: 8px; padding: 0.7rem 0.9rem; }
+    .stat b { display: block; font-size: 1.3rem; color: var(--accent); }
+    .stat span { font-size: 0.85rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="page-layout">
+  <details class="side-toc" id="toc" open>
+    <summary>목차</summary>
+    <nav aria-label="목차">
+      <ol>
+        <li><a href="#overview">1. 개요 및 구성</a></li>
+        <li><a href="#why">2. 게임 서버가 웹 서버와 다른 점</a></li>
+        <li><a href="#build">3. 소스 엔진 빌드와 리눅스 서버</a></li>
+        <li><a href="#deploy">4. OCI 무료 VM 배포·운영</a></li>
+        <li><a href="#monitor">5. 모니터링</a></li>
+        <li><a href="#gameplay">6. 게임플레이 C++</a></li>
+        <li><a href="#package">7. 패키징과 설치 파일</a></li>
+        <li><a href="#stream">8. 브라우저 플레이 (Pixel Streaming)</a></li>
+        <li><a href="#trouble">9. 트러블슈팅</a></li>
+        <li><a href="#next">10. 남은 과제</a></li>
+      </ol>
+    </nav>
+  </details>
+
+  <main>
+    <a href="../../index.html" class="back-link">← 메인으로</a>
+
+    <header>
+      <p class="tagline">시스템 인프라 운영</p>
+      <h1>언리얼 엔진 멀티플레이 게임 개발과 오라클 클라우드 서비스 (Coin Rush)</h1>
+      <p class="lead">언리얼 엔진 5.8로 서버 권한 방식의 멀티플레이 코인 게임을 만들고, 리눅스 데디케이티드 서버를 오라클 클라우드 무료 VM에 배포했습니다. 플레이어는 설치 파일로 받거나, 설치 없이 브라우저로 바로 접속할 수 있습니다.</p>
+    </header>
+
+    <section id="overview">
+      <h2>1. 개요 및 구성</h2>
+      <div class="stats">
+        <div class="stat"><b>1GB</b><span>무료 VM 하나에 서비스 5개</span></div>
+        <div class="stat"><b>355MB</b><span>설치 파일 (원본 3.1GB)</span></div>
+        <div class="stat"><b>2h45m → 6m</b><span>첫 패키징 → 재패키징</span></div>
+        <div class="stat"><b>30Hz</b><span>서버 틱 / 상태 동기화</span></div>
+      </div>
+      <pre class="diagram"><code>[설치형]  플레이어 PC ── Coin Rush (Setup.exe) ───────────── UDP 7777 ──┐
+                                                                         ▼
+                                                   ☁️ OCI E2.1.Micro (1GB, Rocky 9)
+                                                   ├ ue-server      (UE 리눅스 데디케이티드 서버)
+                                                   ├ ps-signalling  (Pixel Streaming 시그널링, TCP 8080/8888)
+                                                   ├ coturn         (TURN, UDP 3478 + 릴레이)
+                                                   ├ prometheus / grafana (127.0.0.1, SSH 터널로만 접근)
+                                                   └ nftables 기본 차단 + OCI 보안 목록
+                                                                         ▲
+[브라우저] 플레이어 브라우저 ◀─ WebRTC 영상/입력 ─▶ 🖥️ 집 PC: Coin Rush ─ UDP 7777 ┘
+                              (TURN 경유)          (Pixel Streaming 2, 화면 없이 실행)</code></pre>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>구분</th><th>내용</th></tr></thead>
+          <tbody>
+            <tr><td>엔진</td><td>Unreal Engine 5.8.4 (소스 빌드), MSVC 14.44, 리눅스 크로스 툴체인 v26_clang-20.1.8</td></tr>
+            <tr><td>개발 환경</td><td>집 PC(6코어/32GB)에서 빌드, 태블릿에서 VS Code Remote Tunnels로 원격 코딩 (<a href="../ue-remote-dev/">언리얼 원격 C++ 개발 환경</a>)</td></tr>
+            <tr><td>서버</td><td>Oracle Cloud Always Free E2.1.Micro (1GB RAM + 4GB 스왑), Rocky Linux 9</td></tr>
+            <tr><td>게임</td><td>3인칭 캐릭터로 맵의 코인 10개를 먹는 60초 라운드제 대전 (2~4명)</td></tr>
+            <tr><td>배포</td><td>Inno Setup 설치 파일, Pixel Streaming 2 브라우저 플레이</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figure class="screenshot">
+        <img src="images/04-online-packaged.jpg" alt="패키징된 게임으로 OCI 서버에 접속해 플레이하는 화면" loading="lazy" />
+        <figcaption>배포용 게임으로 OCI 서버에 접속한 화면 — 점수판과 남은 시간은 서버가 리플리케이션해 준 값</figcaption>
+      </figure>
+    </section>
+
+    <section id="why">
+      <h2>2. 게임 서버가 웹 서버와 다른 점</h2>
+      <p>단순히 서버를 띄우는 것만 보면 웹·DB 서버와 다를 게 없어 보이지만, 운영 관점에서 성격이 크게 다릅니다.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>항목</th><th>웹 서버</th><th>게임 데디케이티드 서버</th></tr></thead>
+          <tbody>
+            <tr><td>통신</td><td>TCP, 요청이 올 때만 응답</td><td>UDP, 접속 중 <strong>초당 30번</strong> 상태 동기화 (tcpdump로 33ms 간격 확인)</td></tr>
+            <tr><td>상태</td><td>무상태(stateless), 아무 서버나 처리</td><td>상태 보유(stateful), 한 판 = 한 프로세스</td></tr>
+            <tr><td>성능 지표</td><td>응답 시간, 요청 수</td><td>틱 시간(33ms 초과 시 모든 플레이어 렉), 접속자 수</td></tr>
+            <tr><td>배포</td><td>롤링 배포로 무중단</td><td>진행 중인 판을 끊지 않도록 드레인 후 교체</td></tr>
+            <tr><td>보안</td><td>WAF, 요청 제한</td><td>판정은 서버만 (치트 방지), UDP 플러딩 대응</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note">포트를 연 지 하루 만에, 접속한 적 없는 시간대에 7777 포트로 엉터리 UDP 패킷이 들어온 기록(<code>PacketHandler parsing packet with zero's in last byte</code>)이 서버 로그에 남았습니다. 인터넷 스캐너가 게임 포트도 금방 찾아온다는 것을 직접 확인했습니다.</div>
+    </section>
+
+    <section id="build">
+      <h2>3. 소스 엔진 빌드와 리눅스 서버</h2>
+      <p>에픽 런처로 설치한 엔진은 <code>Server</code> 타깃을 빌드할 수 없어서, GitHub 소스를 받아 엔진을 직접 빌드했습니다.</p>
+      <ol>
+        <li><code>Setup.bat</code>으로 의존성 다운로드 (불필요한 플랫폼은 <code>--exclude</code>로 제외), <code>GenerateProjectFiles.bat</code></li>
+        <li>에디터 빌드: 6코어 PC에서 <strong>약 13시간</strong> (47,138초)</li>
+        <li>프로젝트를 소스 엔진으로 전환 (<code>.uproject</code>의 <code>EngineAssociation</code>을 레지스트리의 소스 엔진 GUID로 변경)</li>
+        <li><code>MyProjectServer.Target.cs</code> 추가 (<code>Type = TargetType.Server</code>)</li>
+        <li>리눅스 크로스 컴파일 툴체인 설치 후 <code>BuildCookRun -server -serverplatform=Linux</code>로 패키징</li>
+      </ol>
+<pre><code>&amp; $UAT BuildCookRun -project="$PROJ" -noP4 -utf8output `
+  -platform=Win64 -clientconfig=Development `
+  -server -serverplatform=Linux -serverconfig=Development `
+  -map="/Game/ThirdPerson/Lvl_ThirdPerson" -build -cook -stage -pak -archive -archivedirectory="E:\UE\Builds"</code></pre>
+      <p>명령 하나로 Windows 클라이언트와 Linux 서버가 함께 나옵니다. 첫 패키징은 엔진 모듈 1,024개 컴파일과 셰이더 컴파일 때문에 2시간 45분이 걸렸고, 이후에는 캐시 덕분에 <strong>6분 20초</strong>로 줄었습니다.</p>
+    </section>
+
+    <section id="deploy">
+      <h2>4. OCI 무료 VM 배포·운영</h2>
+      <h3>배포</h3>
+      <p>디버그 심볼(<code>*.debug</code>, <code>*.sym</code>)을 빼고 tar로 묶어(289MB) <code>scp</code>로 올린 뒤, 기존 버전은 지우지 않고 <strong>타임스탬프 백업</strong>으로 남겨 바로 되돌릴 수 있게 했습니다.</p>
+<pre><code>sudo systemctl stop ue-server
+sudo mv /opt/ue/LinuxServer /opt/ue/LinuxServer.bak-$(date +%Y%m%d-%H%M)
+sudo tar -xzf ~/CoinRushServer.tar.gz -C /opt/ue
+sudo restorecon -R /opt/ue && sudo systemctl start ue-server</code></pre>
+      <h3>systemd</h3>
+      <p>부팅 시 자동 시작, 크래시 시 5초 뒤 자동 재시작으로 등록했습니다. <code>systemctl kill -s KILL</code>로 강제 종료했을 때 PID가 바뀌고 <code>NRestarts</code>가 올라가는 것을 확인했습니다. Rocky의 SELinux가 systemd에서 <code>/home</code> 아래 실행 파일을 막기 때문에(<code>203/EXEC</code>) 서버는 <code>/opt</code>에 둡니다.</p>
+      <h3>방화벽 두 겹</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>포트</th><th>용도</th><th>OCI 보안 목록</th><th>VM nftables</th></tr></thead>
+          <tbody>
+            <tr><td>TCP 22</td><td>SSH</td><td>허용</td><td>허용</td></tr>
+            <tr><td>UDP 7777</td><td>게임 서버</td><td>허용</td><td>허용</td></tr>
+            <tr><td>TCP 8080 / 8888</td><td>시그널링 (브라우저 / 스트리머)</td><td>허용</td><td>허용</td></tr>
+            <tr><td>TCP·UDP 3478, UDP 49152–49252</td><td>TURN, 릴레이</td><td>허용</td><td>허용</td></tr>
+            <tr><td>3000 / 9090 / 9100</td><td>Grafana, Prometheus, node_exporter</td><td>-</td><td><code>127.0.0.1</code>에만 바인딩, SSH 터널로만 접근</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>nftables는 기본 차단(<code>policy drop</code>)이며, 적용할 때는 <code>systemd-run --on-active=5min nft flush ruleset</code>으로 <strong>5분 뒤 자동 롤백</strong>을 먼저 걸어 SSH가 막히는 사고를 막았습니다.</p>
+      <h3>접속이 안 될 때 계층별로 좁히기</h3>
+      <p>클라이언트가 접속하지 못했을 때, VM에서 <code>tcpdump -ni any udp port 7777</code>를 띄워 두고 PowerShell로 테스트 패킷을 보냈습니다. 패킷이 VM에 도착하지 않는 것을 보고 OCI 보안 목록 문제로 범위를 좁혀 해결했습니다. TCP 포트는 <code>nc -zv</code> 결과로 구분했습니다.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>nc 결과</th><th>의미</th></tr></thead>
+          <tbody>
+            <tr><td><code>succeeded</code></td><td>방화벽 통과, 프로그램 대기 중</td></tr>
+            <tr><td><code>Connection refused</code></td><td>방화벽 통과, 받는 프로그램 없음</td></tr>
+            <tr><td><code>timed out</code></td><td>방화벽(OCI 또는 nftables)에서 차단</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="monitor">
+      <h2>5. 모니터링</h2>
+      <p>node_exporter + Prometheus + Grafana를 같은 VM에 올렸습니다. UE 서버 지표는 15초마다 도는 systemd 타이머 스크립트가 <code>/proc</code>와 <code>systemctl show</code>에서 값을 읽어 node_exporter의 textfile 수집기로 넘깁니다.</p>
+<pre><code>ue_server_up 1
+ue_server_restarts_total 2
+ue_server_rss_bytes 2.26168832e+08     # 실제 메모리 약 216MB
+ue_server_cpu_seconds_total 2.72</code></pre>
+      <p>서버가 놀고 있을 때는 RSS가 14MB까지 떨어졌는데, 쓰지 않는 메모리가 스왑으로 밀려났기 때문이었습니다. 접속 직후 스왑에서 다시 읽어 오면 첫 틱이 늦어질 수 있어, 1GB VM의 한계를 숫자로 확인한 사례로 남겼습니다.</p>
+    </section>
+
+    <section id="gameplay">
+      <h2>6. 게임플레이 C++</h2>
+      <h3>리플리케이션 확인 (화면 없이)</h3>
+      <p>서버 1개와 <code>-nullrhi</code> 클라이언트 2개를 스크립트로 띄워, 서버가 2초마다 체력을 깎을 때 클라이언트에 어떻게 전달되는지 로그로 확인했습니다.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>보는 곳</th><th>내 캐릭터</th><th>상대 캐릭터</th></tr></thead>
+          <tbody>
+            <tr><td>서버</td><td><code>ROLE_Authority</code></td><td><code>ROLE_Authority</code></td></tr>
+            <tr><td>클라이언트</td><td><code>ROLE_AutonomousProxy</code></td><td><code>ROLE_SimulatedProxy</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li>값을 바꾸는 쪽은 서버뿐이고, C++에서 <code>OnRep</code>는 클라이언트에서만 호출됩니다.</li>
+        <li>액터 이름은 프로세스마다 따로 붙습니다(두 클라이언트 모두 자기 캐릭터가 <code>MyCharacter_0</code>). 플레이어 구분은 PlayerState로 해야 합니다.</li>
+      </ul>
+      <figure class="screenshot">
+        <img src="images/01-pie-two-clients.jpg" alt="클라이언트 2개에서 서로의 캐릭터가 보이는 화면" loading="lazy" />
+        <figcaption>클라이언트 2개(Play As Client) — 각 창에 자기 캐릭터와 상대 캐릭터가 모두 보임</figcaption>
+      </figure>
+      <h3>게임 구조</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>클래스</th><th>실행 위치</th><th>역할</th></tr></thead>
+          <tbody>
+            <tr><td><code>ACoin</code></td><td>서버 판정</td><td>겹침 판정은 <code>HasAuthority()</code>일 때만 → <code>PlayerState</code> 점수 +1 → <code>NetMulticast</code>로 획득 연출 → 바닥 위 랜덤 위치로 이동(<code>ReplicatedUsing</code>)</td></tr>
+            <tr><td><code>AMyGameMode</code></td><td>서버 전용</td><td>코인 10개 자동 배치(라인 트레이스로 바닥 찾기), 1초 타이머로 60초 라운드 → 결과 5초 → 다음 라운드</td></tr>
+            <tr><td><code>AMyGameState</code></td><td>모두에게 리플리케이션</td><td>남은 시간, 라운드 종료 여부, 우승자</td></tr>
+            <tr><td><code>AMyHUD</code></td><td>클라이언트</td><td>Canvas에 시간과 점수판을 그림. 내 줄은 초록색 <code>&lt;- YOU</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figure class="screenshot">
+        <img src="images/03-hud-thirdperson.jpg" alt="두 클라이언트에서 같은 점수와 시간이 보이는 HUD" loading="lazy" />
+        <figcaption>두 클라이언트의 HUD — 점수와 시간은 같고, 각자 자기 줄만 초록색</figcaption>
+      </figure>
+      <figure class="screenshot">
+        <img src="images/05-server-log-join.jpg" alt="서버 로그의 Join succeeded와 코인 획득 기록" loading="lazy" />
+        <figcaption>OCI 서버 로그 — 접속(<code>Join succeeded</code>)과 서버 판정 점수</figcaption>
+      </figure>
+      <div class="note"><strong>로그로 찾은 버그</strong>: 위 로그에서 점수가 같은 프레임(<code>[247]</code>)에 2씩 오릅니다. 캐릭터의 캡슐과 메시가 동시에 코인에 닿아, 첫 번째 겹침을 처리하며 코인을 옮기는 사이 대기 중이던 두 번째 겹침이 새 겹침으로 처리된 것입니다. 화면만 봐서는 알 수 없고 서버 로그에서만 보이는 문제라, 획득 직후 짧은 재획득 금지 시간으로 고칠 예정입니다.</div>
+    </section>
+
+    <section id="package">
+      <h2>7. 패키징과 설치 파일</h2>
+      <p>Inno Setup 스크립트 하나로 설치 파일을 CLI 빌드했습니다.</p>
+      <ul>
+        <li>관리자 권한 없이 <code>%LOCALAPPDATA%\CoinRush</code>에 설치, 제어판에서 제거 가능</li>
+        <li>바탕화면·시작 메뉴 바로가기 실행 인자에 서버 주소를 넣어 <strong>실행하면 바로 OCI 서버에 접속</strong></li>
+        <li>소스 빌드 엔진에는 UE 런타임 설치 파일이 없어 Microsoft VC++ 재배포 패키지를 함께 넣음</li>
+        <li><code>.pdb</code> 디버그 파일 제외 + LZMA2 최고 압축: <strong>3,119MB → 355MB</strong></li>
+      </ul>
+      <figure class="screenshot">
+        <img src="images/06-installer-tasks.jpg" alt="Coin Rush 설치 프로그램의 추가 작업 선택 화면" loading="lazy" />
+        <figcaption>설치 옵션 — 바탕화면 아이콘, VC++ 런타임</figcaption>
+      </figure>
+      <figure class="screenshot">
+        <img src="images/07-installed-game.jpg" alt="설치한 게임이 OCI 서버에 접속한 화면" loading="lazy" />
+        <figcaption>설치 후 바로 실행 — 에픽게임즈 런처 없이 단독 실행</figcaption>
+      </figure>
+    </section>
+
+    <section id="stream">
+      <h2>8. 브라우저 플레이 (Pixel Streaming)</h2>
+      <p>UE5에는 공식 웹 빌드가 없어서, 게임은 집 PC에서 화면 없이(<code>-RenderOffScreen</code>) 실행하고 그 화면을 WebRTC로 브라우저에 보내는 Pixel Streaming 2를 썼습니다. 브라우저 쪽에는 아무것도 설치하지 않습니다.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>구성 요소</th><th>위치</th><th>내용</th></tr></thead>
+          <tbody>
+            <tr><td>스트리머</td><td>🖥️ 집 PC</td><td><code>.uproject</code>에 PixelStreaming2 플러그인 추가 후 재패키징, <code>-PixelStreamingSignallingURL=ws://…:8888</code></td></tr>
+            <tr><td>시그널링 서버 (wilbur)</td><td>☁️ OCI VM</td><td>에픽 Pixel Streaming Infrastructure <code>UE5.8</code> 브랜치, systemd 서비스, TURN 정보는 <code>--peer_options_file</code>(권한 600)</td></tr>
+            <tr><td>TURN (coturn)</td><td>☁️ OCI VM</td><td>NAT 뒤의 집 PC와 테더링 중인 태블릿 사이 영상 중계, 릴레이 포트 범위 제한</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figure class="screenshot">
+        <img src="images/08-browser-pixelstreaming.jpg" alt="크롬 브라우저에서 Coin Rush를 플레이하는 화면" loading="lazy" />
+        <figcaption>태블릿 크롬에서 설치 없이 플레이 — 브라우저 플레이어도 게임 서버에는 일반 플레이어(Player 258)로 접속</figcaption>
+      </figure>
+      <figure class="screenshot">
+        <img src="images/09-signalling-webrtc.jpg" alt="시그널링 서버의 offer, iceCandidate, answer 로그" loading="lazy" />
+        <figcaption>시그널링 로그 — offer → ICE 후보 교환 → answer로 WebRTC 연결 성립</figcaption>
+      </figure>
+      <p>최종적으로 1GB VM에서 <code>ue-server</code>, <code>coturn</code>, <code>ps-signalling</code>, <code>prometheus</code>, <code>grafana-server</code> 5개 서비스가 모두 active 상태이며, 가용 메모리는 약 440MB입니다.</p>
+    </section>
+
+    <section id="trouble">
+      <h2>9. 트러블슈팅</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>증상</th><th>원인</th><th>해결</th></tr></thead>
+          <tbody>
+            <tr><td>리눅스 플랫폼이 "invalid SDK"로 건너뜀</td><td>VS Code 터널 서비스가 <code>LINUX_MULTIARCH_ROOT</code> 설정 전에 시작됨</td><td>세션에서 Machine/User 환경 변수를 다시 읽고, PC 재부팅으로 영구 반영</td></tr>
+            <tr><td>패키징 중 <code>GreenCheck.png</code> 없음</td><td>의존성 받을 때 iOS를 제외함</td><td>제외 목록에서 iOS를 빼고 <code>Setup.bat</code> 재실행</td></tr>
+            <tr><td>서버 패킷이 VM에 도착하지 않음</td><td>OCI 보안 목록에 UDP 7777 없음</td><td>tcpdump로 확인 후 수신 규칙 추가</td></tr>
+            <tr><td>systemd 서비스 <code>203/EXEC</code></td><td>SELinux가 <code>/home</code>의 실행 파일 차단</td><td><code>/opt</code>로 이동 + <code>restorecon</code></td></tr>
+            <tr><td>새 C++ 클래스가 빌드에 안 잡힘</td><td>파일을 <code>Source/</code> 바로 아래에 생성</td><td>모듈 폴더 <code>Source/MyProject/</code>로 이동</td></tr>
+            <tr><td>캐릭터가 WASD·마우스에 반응 없음</td><td>최근 3인칭 템플릿은 PlayerController가 입력 매핑을 등록</td><td>GameMode의 <code>PlayerControllerClass</code>를 <code>BP_ThirdPersonPlayerController</code>로 지정 (C++ <code>FClassFinder</code>)</td></tr>
+            <tr><td>3인칭 맵에서 코인, HUD가 안 나옴</td><td>맵의 월드 세팅에 게임 모드 오버라이드가 지정돼 있음</td><td>오버라이드를 <code>BP_CoinGameMode</code>로 변경</td></tr>
+            <tr><td>시그널링 서버 시작 시 JSON 오류</td><td><code>start.sh</code>가 인자를 넘기며 JSON의 따옴표를 제거</td><td>빌드는 스크립트로, 실행은 node로 직접 + <code>--peer_options_file</code></td></tr>
+            <tr><td>PowerShell <code>Start-Process</code> 인자가 비어 있음</td><td><code>$ARGS</code>는 PowerShell 자동 변수</td><td>변수 이름 변경</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="next">
+      <h2>10. 남은 과제</h2>
+      <ul>
+        <li>코인 점수 2배 버그 수정, 코인 색상(재질 파라미터) 수정, 게임 안 종료 메뉴</li>
+        <li>HTTPS 적용(도메인 + 인증서), 시그널링 서버의 스트리머/플레이어 토큰 인증</li>
+        <li>OCI 보안 목록의 넓은 TCP 허용 규칙 정리, SSH 접근 IP 제한</li>
+        <li>nftables로 IP별 UDP rate limit, 헤드리스 봇 부하 테스트로 틱 한계 측정</li>
+        <li>C++로 틱 시간·접속자 수를 직접 내보내 Grafana에 표시, 드레인 배포</li>
+      </ul>
+    </section>
+  </main>
+  </div>
+
+  <a href="#toc" class="to-toc">↑ 목차</a>
+
+  <footer>
+    <p>황태운 · 시스템 인프라 운영 관리자</p>
+  </footer>
+
+  <script src="../../assets/side-toc.js"></script>
+</body>
+</html>
