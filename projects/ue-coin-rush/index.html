@@ -13,7 +13,7 @@ action: >-
   UE 5.8.4를 소스에서 빌드해 리눅스 서버를 크로스 컴파일하고, 오라클 클라우드 무료 VM(1GB)에 systemd·nftables·Prometheus/Grafana로 운영 환경을 구성했습니다.
   C++로 서버 판정 코인 게임(리플리케이션, RPC, 라운드 타이머, HUD)을 만들고, Inno Setup 설치 파일과 Pixel Streaming 2(시그널링 + TURN) 브라우저 플레이를 붙였습니다.
 result: >-
-  설치형 클라이언트와 브라우저 모두 인터넷을 통해 OCI 서버에 접속해 플레이할 수 있습니다.
+  설치형 클라이언트(24시간)와 브라우저(집 PC가 켜져 있을 때 체험판) 모두 인터넷을 통해 OCI 서버에 접속해 플레이할 수 있습니다.
   게임 서버, TURN, 시그널링, 모니터링 5개 서비스를 1GB 무료 VM 하나로 운영하며, 설치 파일은 3.1GB에서 355MB로 줄였습니다.
 link_label: UE 멀티플레이 게임 Coin Rush
 skill_group: "게임 서버 · 언리얼 엔진"
@@ -107,7 +107,7 @@ toc_label: "UE 데디케이티드 서버 배포"
             <tr><td>개발 환경</td><td>집 PC(6코어/32GB)에서 빌드, 태블릿에서 VS Code Remote Tunnels로 원격 코딩 (<a href="../ue-remote-dev/">언리얼 원격 C++ 개발 환경</a>)</td></tr>
             <tr><td>서버</td><td>Oracle Cloud Always Free E2.1.Micro (1GB RAM + 4GB 스왑), Rocky Linux 9</td></tr>
             <tr><td>게임</td><td>3인칭 캐릭터로 맵의 코인 10개를 먹는 60초 라운드제 대전 (2~4명)</td></tr>
-            <tr><td>배포</td><td>Inno Setup 설치 파일, Pixel Streaming 2 브라우저 플레이</td></tr>
+            <tr><td>배포</td><td>Inno Setup 설치 파일(24시간), Pixel Streaming 2 브라우저 플레이(집 PC가 켜져 있을 때) — <a href="#stream">접속 방식별 역할 분담</a></td></tr>
           </tbody>
         </table>
       </div>
@@ -266,6 +266,35 @@ ue_server_cpu_seconds_total 2.72</code></pre>
     <section id="stream">
       <h2>8. 브라우저 플레이 (Pixel Streaming)</h2>
       <p>UE5에는 공식 웹 빌드가 없어서, 게임은 집 PC에서 화면 없이(<code>-RenderOffScreen</code>) 실행하고 그 화면을 WebRTC로 브라우저에 보내는 Pixel Streaming 2를 썼습니다. 브라우저 쪽에는 아무것도 설치하지 않습니다.</p>
+
+      <h3>접속 방식별 역할 분담</h3>
+      <p>두 방식 모두 같은 OCI 게임 서버에 접속합니다. 차이는 <strong>게임 클라이언트 프로그램이 어디서 실행되느냐</strong>입니다.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>접속 방법</th><th>위치</th><th>실행하는 것</th><th>하는 일</th><th>권한</th><th>GPU</th></tr></thead>
+          <tbody>
+            <tr><td rowspan="2"><strong>클라이언트 설치</strong></td><td>플레이어 PC</td><td><code>MyProject.exe</code> (설치한 게임)</td><td>입력 받기, 이동 예측, 애니메이션, 화면 렌더링</td><td>없음 (보여 주기만)</td><td><strong>필요</strong> (플레이어 PC)</td></tr>
+            <tr><td>☁️ OCI</td><td><code>MyProjectServer</code> (리눅스 서버)</td><td>코인 판정, 점수, 타이머, 플레이어 위치 최종 결정</td><td><strong>있음</strong> (정답)</td><td>불필요</td></tr>
+            <tr><td rowspan="4"><strong>클라이언트 브라우저</strong></td><td>📱 플레이어 기기 (태블릿 등)</td><td>웹 브라우저</td><td>영상 재생, 키보드·마우스 입력 전송</td><td>없음</td><td>불필요 (영상 재생만)</td></tr>
+            <tr><td>🖥️ 집 PC</td><td><code>MyProject.exe</code> (화면 없이 실행)</td><td>입력 받기, 이동 예측, 애니메이션, 화면 렌더링, <strong>영상 압축 후 전송</strong></td><td>없음 (보여 주기만)</td><td><strong>필요</strong> (집 PC)</td></tr>
+            <tr><td>☁️ OCI</td><td><code>MyProjectServer</code></td><td>코인 판정, 점수, 타이머, 플레이어 위치 최종 결정</td><td><strong>있음</strong> (정답)</td><td>불필요</td></tr>
+            <tr><td>☁️ OCI</td><td>시그널링 서버 + TURN</td><td>브라우저 ↔ 집 PC 연결 소개, 영상 중계</td><td>없음</td><td>불필요</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>접속 방법</th><th>집 PC를 끄면</th><th>플레이어 기기 조건</th></tr></thead>
+          <tbody>
+            <tr><td>클라이언트 설치</td><td>✅ 계속 플레이 가능</td><td>Windows + 그래픽카드</td></tr>
+            <tr><td>클라이언트 브라우저</td><td>❌ 플레이 불가</td><td>브라우저만 있으면 됨</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>OCI 게임 서버와 집 PC 클라이언트는 <strong>같은 소스코드</strong>에서 나왔습니다. <code>if (!HasAuthority()) return;</code>처럼 판정 코드가 서버에서만 실행되도록 나눠, 클라이언트는 결과를 받아 보여 주기만 합니다.</p>
+      <div class="note">브라우저 플레이는 게임 화면을 만들 GPU가 필요한데 OCI 무료 VM에는 GPU가 없어, 집 PC가 켜져 있을 때만 제공하는 <strong>체험판</strong>으로 운영합니다. 게임 서버와 설치형은 24시간 동작합니다.</div>
+
+      <h3>구성 요소</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>구성 요소</th><th>위치</th><th>내용</th></tr></thead>
