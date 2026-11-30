@@ -40,7 +40,22 @@ toc_label: "UE 데디케이티드 서버 배포"
     th, td { border: 1px solid var(--border); padding: 0.5rem 0.7rem; text-align: left; vertical-align: top; }
     th { background: var(--accent-soft); color: var(--accent); font-weight: 700; white-space: nowrap; }
     pre { overflow-x: auto; }
-    .diagram { font-size: 0.85rem; line-height: 1.45; }
+    .arch { margin: 1rem 0 1.4rem; }
+    .arch svg { width: 100%; height: auto; display: block; font-family: inherit; }
+    .arch .oci { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+    .arch .box { fill: var(--card, transparent); stroke: var(--border); stroke-width: 1.5; }
+    .arch .gpu { stroke: var(--accent); stroke-dasharray: 5 3; }
+    .arch .chip { fill: var(--card, #fff); stroke: var(--border); }
+    .arch .guard { stroke: var(--accent); }
+    .arch text { fill: var(--text); font-size: 13px; }
+    .arch .title { font-size: 15px; font-weight: 700; }
+    .arch .strong { font-weight: 700; }
+    .arch .muted { fill: var(--muted); font-size: 12px; }
+    .arch .label { fill: var(--accent); font-size: 12px; font-weight: 500; }
+    .arch .line { stroke: var(--accent); stroke-width: 2; fill: none; }
+    .arch .dash { stroke-dasharray: 6 4; }
+    .arch .ah { fill: var(--accent); }
+    .arch figcaption { margin-top: 0.4rem; color: var(--muted); font-size: 0.88rem; }
     .screenshot { margin: 0.8rem 0 1.2rem; }
     .screenshot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; }
     .screenshot figcaption { margin-top: 0.4rem; color: var(--muted); font-size: 0.88rem; }
@@ -90,18 +105,82 @@ toc_label: "UE 데디케이티드 서버 배포"
         <div class="stat"><b>2h45m → 6m</b><span>첫 패키징 → 재패키징</span></div>
         <div class="stat"><b>30Hz</b><span>서버 틱 / 상태 동기화</span></div>
       </div>
-      <pre class="diagram"><code>[설치형]  플레이어 PC ── Coin Rush (Setup.exe) ───────────── UDP 7777 ──┐
-                                                                         ▼
-                                                   ☁️ OCI E2.1.Micro (1GB, Rocky 9)
-                                                   ├ ue-server      (UE 리눅스 데디케이티드 서버)
-                                                   ├ ps-signalling  (Pixel Streaming 시그널링, TCP 8080/8888)
-                                                   ├ coturn         (TURN, UDP 3478 + 릴레이)
-                                                   ├ prometheus / grafana (127.0.0.1, SSH 터널로만 접근)
-                                                   └ nftables 기본 차단 + OCI 보안 목록
-                                                                         ▲
-[브라우저] 플레이어 브라우저 ◀─ WebRTC 영상/입력 ─▶ 🖥️ GPU 서버: Coin Rush ─ UDP 7777 ┘
-                              (TURN 경유)          (Pixel Streaming 2, 화면 없이 실행)
-                                                   현재는 집 PC가 GPU 서버 역할, Windows/Linux 모두 가능</code></pre>
+      <figure class="arch">
+        <svg viewBox="0 0 880 470" role="img" aria-label="Coin Rush 서비스 구성도">
+          <defs>
+            <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" class="ah"/>
+            </marker>
+          </defs>
+
+          <!-- OCI -->
+          <rect class="oci" x="600" y="15" width="265" height="440" rx="14"/>
+          <text class="title" x="620" y="45">☁️ OCI 게임 서버 VM</text>
+          <text class="muted" x="620" y="64">E2.1.Micro · 1GB · Rocky Linux 9</text>
+
+          <rect class="chip" x="620" y="80" width="225" height="52" rx="8"/>
+          <text class="strong" x="634" y="102">ue-server</text>
+          <text class="muted" x="634" y="121">UE 데디케이티드 서버 · UDP 7777</text>
+
+          <rect class="chip" x="620" y="145" width="225" height="52" rx="8"/>
+          <text class="strong" x="634" y="167">ps-signalling</text>
+          <text class="muted" x="634" y="186">시그널링 · TCP 8080 / 8888</text>
+
+          <rect class="chip" x="620" y="210" width="225" height="52" rx="8"/>
+          <text class="strong" x="634" y="232">coturn</text>
+          <text class="muted" x="634" y="251">TURN · UDP 3478 + 릴레이</text>
+
+          <rect class="chip" x="620" y="275" width="225" height="52" rx="8"/>
+          <text class="strong" x="634" y="297">prometheus · grafana</text>
+          <text class="muted" x="634" y="316">127.0.0.1 · SSH 터널로만 접근</text>
+
+          <rect class="chip guard" x="620" y="340" width="225" height="52" rx="8"/>
+          <text class="strong" x="634" y="362">🛡 방화벽 2겹</text>
+          <text class="muted" x="634" y="381">nftables 기본 차단 + OCI 보안 목록</text>
+
+          <text class="muted" x="620" y="425">DNS: coinrush.taeun.org</text>
+          <text class="muted" x="620" y="443">(Cloudflare, DNS 전용)</text>
+
+          <!-- 설치형 -->
+          <rect class="box" x="20" y="45" width="230" height="80" rx="12"/>
+          <text class="title" x="38" y="76">💻 플레이어 PC</text>
+          <text class="muted" x="38" y="98">설치형 Coin Rush (Setup.exe)</text>
+          <text class="muted" x="38" y="115">플레이어 GPU로 렌더링</text>
+
+          <!-- 브라우저 -->
+          <rect class="box" x="20" y="300" width="230" height="80" rx="12"/>
+          <text class="title" x="38" y="331">📱 플레이어 브라우저</text>
+          <text class="muted" x="38" y="353">설치 없음 · 영상 재생</text>
+          <text class="muted" x="38" y="370">키보드·마우스 입력 전송</text>
+
+          <!-- GPU 서버 -->
+          <rect class="box gpu" x="330" y="300" width="215" height="80" rx="12"/>
+          <text class="title" x="348" y="331">🖥️ GPU 서버</text>
+          <text class="muted" x="348" y="353">Coin Rush · Pixel Streaming 2</text>
+          <text class="muted" x="348" y="370">현재: 집 PC (Windows/Linux)</text>
+
+          <!-- 연결선 -->
+          <path class="line" d="M250,85 L618,103" marker-end="url(#ah)"/>
+          <text class="label" x="330" y="82">UDP 7777 · 게임 접속</text>
+
+          <path class="line" d="M460,300 L618,115" marker-end="url(#ah)"/>
+          <text class="label" x="455" y="215" transform="rotate(-49 455 215)">UDP 7777 · 게임 접속</text>
+
+          <path class="line" d="M545,320 L618,178" marker-end="url(#ah)"/>
+          <text class="label" x="553" y="262" transform="rotate(-62 553 262)">TCP 8888 등록</text>
+
+          <path class="line" d="M252,340 L328,340" marker-start="url(#ah)" marker-end="url(#ah)"/>
+          <text class="label" x="258" y="330">WebRTC</text>
+          <text class="label" x="258" y="362">영상·입력</text>
+
+          <path class="line dash" d="M545,360 L618,245" marker-end="url(#ah)"/>
+          <text class="label" x="385" y="404">┄ 점선: TURN 영상 중계 (필요 시)</text>
+
+          <path class="line" d="M135,380 L135,440 L590,440 L590,165 L618,165" marker-end="url(#ah)"/>
+          <text class="label" x="150" y="432">TCP 8080 · 웹페이지 접속 (http://coinrush.taeun.org:8080)</text>
+        </svg>
+        <figcaption>설치형은 플레이어 PC가, 브라우저형은 GPU 서버가 게임 화면을 만들고, 두 방식 모두 OCI 게임 서버가 판정합니다.</figcaption>
+      </figure>
       <div class="table-wrap">
         <table>
           <thead><tr><th>구분</th><th>내용</th></tr></thead>
