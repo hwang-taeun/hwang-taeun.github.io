@@ -13,7 +13,7 @@ action: >-
   UE 5.8.4를 소스에서 빌드해 리눅스 서버를 크로스 컴파일하고, 오라클 클라우드 무료 VM(1GB)에 systemd·nftables·Prometheus/Grafana로 운영 환경을 구성했습니다.
   C++로 서버 판정 코인 게임(리플리케이션, RPC, 라운드 타이머, HUD)을 만들고, Inno Setup 설치 파일과 Pixel Streaming 2(시그널링 + TURN) 브라우저 플레이를 붙였습니다.
 result: >-
-  설치형 클라이언트(24시간)와 브라우저(집 PC가 켜져 있을 때 체험판) 모두 인터넷을 통해 OCI 서버에 접속해 플레이할 수 있습니다.
+  설치형 클라이언트(24시간)와 브라우저(GPU 서버가 켜져 있을 때) 모두 인터넷을 통해 OCI 서버에 접속해 플레이할 수 있습니다.
   게임 서버, TURN, 시그널링, 모니터링 5개 서비스를 1GB 무료 VM 하나로 운영하며, 설치 파일은 3.1GB에서 355MB로 줄였습니다.
 link_label: UE 멀티플레이 게임 Coin Rush
 skill_group: "게임 서버 · 언리얼 엔진"
@@ -65,8 +65,10 @@ toc_label: "UE 데디케이티드 서버 배포"
         <li><a href="#gameplay">6. 게임플레이 C++</a></li>
         <li><a href="#package">7. 패키징과 설치 파일</a></li>
         <li><a href="#stream">8. 브라우저 플레이 (Pixel Streaming)</a></li>
-        <li><a href="#trouble">9. 트러블슈팅</a></li>
-        <li><a href="#next">10. 남은 과제</a></li>
+        <li><a href="#gpu">9. GPU 서버 설정 (Windows / Linux)</a></li>
+        <li><a href="#change">10. 서버 변경 시 바꿀 것</a></li>
+        <li><a href="#trouble">11. 트러블슈팅</a></li>
+        <li><a href="#next">12. 남은 과제</a></li>
       </ol>
     </nav>
   </details>
@@ -97,8 +99,9 @@ toc_label: "UE 데디케이티드 서버 배포"
                                                    ├ prometheus / grafana (127.0.0.1, SSH 터널로만 접근)
                                                    └ nftables 기본 차단 + OCI 보안 목록
                                                                          ▲
-[브라우저] 플레이어 브라우저 ◀─ WebRTC 영상/입력 ─▶ 🖥️ 집 PC: Coin Rush ─ UDP 7777 ┘
-                              (TURN 경유)          (Pixel Streaming 2, 화면 없이 실행)</code></pre>
+[브라우저] 플레이어 브라우저 ◀─ WebRTC 영상/입력 ─▶ 🖥️ GPU 서버: Coin Rush ─ UDP 7777 ┘
+                              (TURN 경유)          (Pixel Streaming 2, 화면 없이 실행)
+                                                   현재는 집 PC가 GPU 서버 역할, Windows/Linux 모두 가능</code></pre>
       <div class="table-wrap">
         <table>
           <thead><tr><th>구분</th><th>내용</th></tr></thead>
@@ -107,7 +110,7 @@ toc_label: "UE 데디케이티드 서버 배포"
             <tr><td>개발 환경</td><td>집 PC(6코어/32GB)에서 빌드, 태블릿에서 VS Code Remote Tunnels로 원격 코딩 (<a href="../ue-remote-dev/">언리얼 원격 C++ 개발 환경</a>)</td></tr>
             <tr><td>서버</td><td>Oracle Cloud Always Free E2.1.Micro (1GB RAM + 4GB 스왑), Rocky Linux 9</td></tr>
             <tr><td>게임</td><td>3인칭 캐릭터로 맵의 코인 10개를 먹는 60초 라운드제 대전 (2~4명)</td></tr>
-            <tr><td>배포</td><td>Inno Setup 설치 파일(24시간), Pixel Streaming 2 브라우저 플레이(집 PC가 켜져 있을 때) — <a href="#stream">접속 방식별 역할 분담</a></td></tr>
+            <tr><td>배포</td><td>Inno Setup 설치 파일(24시간), Pixel Streaming 2 브라우저 플레이(GPU 서버가 켜져 있을 때) — <a href="#stream">접속 방식별 역할 분담</a></td></tr>
           </tbody>
         </table>
       </div>
@@ -265,7 +268,7 @@ ue_server_cpu_seconds_total 2.72</code></pre>
 
     <section id="stream">
       <h2>8. 브라우저 플레이 (Pixel Streaming)</h2>
-      <p>UE5에는 공식 웹 빌드가 없어서, 게임은 집 PC에서 화면 없이(<code>-RenderOffScreen</code>) 실행하고 그 화면을 WebRTC로 브라우저에 보내는 Pixel Streaming 2를 썼습니다. 브라우저 쪽에는 아무것도 설치하지 않습니다.</p>
+      <p>UE5에는 공식 웹 빌드가 없어서, 게임은 GPU 서버(현재는 집 PC)에서 화면 없이(<code>-RenderOffScreen</code>) 실행하고 그 화면을 WebRTC로 브라우저에 보내는 Pixel Streaming 2를 썼습니다. 브라우저 쪽에는 아무것도 설치하지 않습니다.</p>
 
       <h3>접속 방식별 역할 분담</h3>
       <p>두 방식 모두 같은 OCI 게임 서버에 접속합니다. 차이는 <strong>게임 클라이언트 프로그램이 어디서 실행되느냐</strong>입니다.</p>
@@ -276,32 +279,32 @@ ue_server_cpu_seconds_total 2.72</code></pre>
             <tr><td rowspan="2"><strong>클라이언트 설치</strong></td><td>플레이어 PC</td><td><code>MyProject.exe</code> (설치한 게임)</td><td>입력 받기, 이동 예측, 애니메이션, 화면 렌더링</td><td>없음 (보여 주기만)</td><td><strong>필요</strong> (플레이어 PC)</td></tr>
             <tr><td>☁️ OCI</td><td><code>MyProjectServer</code> (리눅스 서버)</td><td>코인 판정, 점수, 타이머, 플레이어 위치 최종 결정</td><td><strong>있음</strong> (정답)</td><td>불필요</td></tr>
             <tr><td rowspan="4"><strong>클라이언트 브라우저</strong></td><td>📱 플레이어 기기 (태블릿 등)</td><td>웹 브라우저</td><td>영상 재생, 키보드·마우스 입력 전송</td><td>없음</td><td>불필요 (영상 재생만)</td></tr>
-            <tr><td>🖥️ 집 PC</td><td><code>MyProject.exe</code> (화면 없이 실행)</td><td>입력 받기, 이동 예측, 애니메이션, 화면 렌더링, <strong>영상 압축 후 전송</strong></td><td>없음 (보여 주기만)</td><td><strong>필요</strong> (집 PC)</td></tr>
+            <tr><td>🖥️ GPU 서버</td><td><code>MyProject.exe</code> / <code>MyProject.sh</code> (화면 없이 실행)</td><td>입력 받기, 이동 예측, 애니메이션, 화면 렌더링, <strong>영상 압축 후 전송</strong></td><td>없음 (보여 주기만)</td><td><strong>필요</strong> (집 PC)</td></tr>
             <tr><td>☁️ OCI</td><td><code>MyProjectServer</code></td><td>코인 판정, 점수, 타이머, 플레이어 위치 최종 결정</td><td><strong>있음</strong> (정답)</td><td>불필요</td></tr>
-            <tr><td>☁️ OCI</td><td>시그널링 서버 + TURN</td><td>브라우저 ↔ 집 PC 연결 소개, 영상 중계</td><td>없음</td><td>불필요</td></tr>
+            <tr><td>☁️ OCI</td><td>시그널링 서버 + TURN</td><td>브라우저 ↔ GPU 서버 연결 소개, 영상 중계</td><td>없음</td><td>불필요</td></tr>
           </tbody>
         </table>
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>접속 방법</th><th>집 PC를 끄면</th><th>플레이어 기기 조건</th></tr></thead>
+          <thead><tr><th>접속 방법</th><th>GPU 서버를 끄면</th><th>플레이어 기기 조건</th></tr></thead>
           <tbody>
             <tr><td>클라이언트 설치</td><td>✅ 계속 플레이 가능</td><td>Windows + 그래픽카드</td></tr>
             <tr><td>클라이언트 브라우저</td><td>❌ 플레이 불가</td><td>브라우저만 있으면 됨</td></tr>
           </tbody>
         </table>
       </div>
-      <p>OCI 게임 서버와 집 PC 클라이언트는 <strong>같은 소스코드</strong>에서 나왔습니다. <code>if (!HasAuthority()) return;</code>처럼 판정 코드가 서버에서만 실행되도록 나눠, 클라이언트는 결과를 받아 보여 주기만 합니다.</p>
-      <div class="note">브라우저 플레이는 게임 화면을 만들 GPU가 필요한데 OCI 무료 VM에는 GPU가 없어, 집 PC가 켜져 있을 때만 제공하는 <strong>체험판</strong>으로 운영합니다. 게임 서버와 설치형은 24시간 동작합니다.</div>
+      <p>OCI 게임 서버와 GPU 서버의 클라이언트는 <strong>같은 소스코드</strong>에서 나왔습니다. <code>if (!HasAuthority()) return;</code>처럼 판정 코드가 서버에서만 실행되도록 나눠, 클라이언트는 결과를 받아 보여 주기만 합니다.</p>
+      <div class="note">브라우저 플레이는 게임 화면을 만들 GPU가 필요한데 OCI 무료 VM에는 GPU가 없어 별도의 <strong>GPU 서버</strong>가 필요합니다. 지금은 집 PC가 그 역할을 맡아, 집 PC가 켜져 있을 때만 제공하는 <strong>체험판</strong>으로 운영합니다. GPU 서버를 클라우드 등으로 옮기는 방법은 <a href="#gpu">9장</a>, <a href="#change">10장</a>에 정리했습니다. 게임 서버와 설치형은 24시간 동작합니다.</div>
 
       <h3>구성 요소</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>구성 요소</th><th>위치</th><th>내용</th></tr></thead>
           <tbody>
-            <tr><td>스트리머</td><td>🖥️ 집 PC</td><td><code>.uproject</code>에 PixelStreaming2 플러그인 추가 후 재패키징, <code>-PixelStreamingSignallingURL=ws://…:8888</code></td></tr>
+            <tr><td>스트리머</td><td>🖥️ GPU 서버</td><td><code>.uproject</code>에 PixelStreaming2 플러그인 추가 후 재패키징, <code>-PixelStreamingSignallingURL=ws://…:8888</code></td></tr>
             <tr><td>시그널링 서버 (wilbur)</td><td>☁️ OCI VM</td><td>에픽 Pixel Streaming Infrastructure <code>UE5.8</code> 브랜치, systemd 서비스, TURN 정보는 <code>--peer_options_file</code>(권한 600)</td></tr>
-            <tr><td>TURN (coturn)</td><td>☁️ OCI VM</td><td>NAT 뒤의 집 PC와 테더링 중인 태블릿 사이 영상 중계, 릴레이 포트 범위 제한</td></tr>
+            <tr><td>TURN (coturn)</td><td>☁️ OCI VM</td><td>NAT 뒤의 GPU 서버와 플레이어(예: 테더링 중인 태블릿) 사이 영상 중계, 릴레이 포트 범위 제한</td></tr>
           </tbody>
         </table>
       </div>
@@ -316,8 +319,138 @@ ue_server_cpu_seconds_total 2.72</code></pre>
       <p>최종적으로 1GB VM에서 <code>ue-server</code>, <code>coturn</code>, <code>ps-signalling</code>, <code>prometheus</code>, <code>grafana-server</code> 5개 서비스가 모두 active 상태이며, 가용 메모리는 약 440MB입니다.</p>
     </section>
 
+    <section id="gpu">
+      <h2>9. GPU 서버 설정 (Windows / Linux)</h2>
+      <p>GPU 서버는 브라우저 플레이어 대신 게임 클라이언트를 실행하고, 그 화면을 영상으로 보내는 서버입니다. 게임 판정은 OCI 게임 서버가 하므로 <strong>게임 C++ 코드는 수정하지 않고</strong>, 빌드·실행·네트워크 설정만 준비합니다.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>항목</th><th>Windows GPU 서버</th><th>Linux GPU 서버</th></tr></thead>
+          <tbody>
+            <tr><td>클라이언트 빌드</td><td>기존 <code>Builds\Windows</code> 그대로 사용</td><td><code>-platform=Linux</code>로 클라이언트 추가 패키징</td></tr>
+            <tr><td>실행 파일</td><td><code>MyProject.exe</code></td><td><code>MyProject.sh</code></td></tr>
+            <tr><td>드라이버</td><td>그래픽 드라이버 (NVIDIA 권장)</td><td>NVIDIA 드라이버 + Vulkan 런타임 (NVENC 인코더)</td></tr>
+            <tr><td>자동 실행·재시작</td><td>작업 스케줄러 + 재시작 래퍼 스크립트</td><td>systemd 서비스 (<code>Restart=always</code>)</td></tr>
+            <tr><td>화면</td><td colspan="2"><code>-RenderOffScreen</code>으로 창 없이 실행 (모니터 불필요)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>공통: 실행 인자</h3>
+      <p>접속 주소를 IP가 아닌 도메인으로 지정해 두었기 때문에, GPU 서버가 어디에 있든 인자는 같습니다.</p>
+<pre><code>coinrush.taeun.org                                        # ① OCI 게임 서버 (UDP 7777)
+-PixelStreamingSignallingURL=ws://coinrush.taeun.org:8888 # ② OCI 시그널링 서버 (스트리머로 등록)
+-PixelStreamingID=coin1                                   # ③ 스트리머 이름 (여러 개 띄울 때 구분)
+-RenderOffScreen -ResX=1280 -ResY=720 -Unattended         # ④ 창 없이 720p</code></pre>
+
+      <h3>Windows GPU 서버</h3>
+      <ol>
+        <li>그래픽 드라이버를 설치하고 빌드 PC의 <code>E:\UE\Builds\Windows</code> 폴더를 통째로 복사합니다 (예: <code>C:\CoinRush</code>). 필요하면 VC++ 런타임을 설치합니다.</li>
+        <li>게임이 종료되면 5초 뒤 다시 켜는 래퍼 스크립트를 만듭니다.</li>
+      </ol>
+<pre><code># C:\CoinRush\run-streamer.ps1
+$EXE  = "C:\CoinRush\MyProject.exe"
+$ARGS_LINE = "coinrush.taeun.org -PixelStreamingSignallingURL=ws://coinrush.taeun.org:8888 -PixelStreamingID=coin1 -RenderOffScreen -ResX=1280 -ResY=720 -Unattended"
+while ($true) {
+    Start-Process $EXE -ArgumentList $ARGS_LINE -Wait
+    Start-Sleep 5
+}</code></pre>
+      <ol start="3">
+        <li>로그온할 때 래퍼가 자동 실행되도록 작업 스케줄러에 등록합니다. GPU 영상 인코더는 사용자 세션에서 동작이 안정적이라 <strong>자동 로그온 + 로그온 트리거</strong>를 씁니다.</li>
+      </ol>
+<pre><code>$TASK   = "CoinRush-Streamer"
+$ACTION = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-ExecutionPolicy Bypass -WindowStyle Hidden -File C:\CoinRush\run-streamer.ps1"
+$TRIG   = New-ScheduledTaskTrigger -AtLogOn
+$SET    = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries
+Register-ScheduledTask -TaskName $TASK -Action $ACTION -Trigger $TRIG -Settings $SET
+Start-ScheduledTask -TaskName $TASK</code></pre>
+      <p class="note">PowerShell에서 <code>$ARGS</code>는 자동 변수라 값을 넣어도 비어 버립니다. 스크립트에서는 <code>$ARGS_LINE</code>처럼 다른 이름을 씁니다.</p>
+
+      <h3>Linux GPU 서버</h3>
+      <ol>
+        <li>빌드 PC에서 리눅스 클라이언트를 패키징합니다. 서버 빌드와 같은 크로스 컴파일 툴체인을 쓰므로 플랫폼만 바꾸면 됩니다.</li>
+      </ol>
+<pre><code>&amp; $UAT BuildCookRun -project="$PROJ" -noP4 -utf8output `
+  -platform=Linux -clientconfig=Development `
+  -map="/Game/ThirdPerson/Lvl_ThirdPerson" -build -cook -stage -pak -archive -archivedirectory="E:\UE\Builds"
+# 결과: E:\UE\Builds\Linux\MyProject.sh</code></pre>
+      <ol start="2">
+        <li>GPU 서버에 NVIDIA 드라이버와 Vulkan 런타임을 설치하고(배포판의 NVIDIA 공식 저장소 사용), <code>nvidia-smi</code>로 GPU가 보이는지 확인합니다.</li>
+        <li>클라이언트를 업로드해 <code>/opt/coinrush</code>에 풀고, 전용 계정으로 실행하는 systemd 서비스를 등록합니다.</li>
+      </ol>
+<pre><code># /etc/systemd/system/coinrush-streamer@.service
+[Unit]
+Description=Coin Rush Pixel Streaming client (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=coinrush
+WorkingDirectory=/opt/coinrush/Linux
+ExecStart=/opt/coinrush/Linux/MyProject.sh coinrush.taeun.org -PixelStreamingSignallingURL=ws://coinrush.taeun.org:8888 -PixelStreamingID=%i -RenderOffScreen -ResX=1280 -ResY=720 -Unattended
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target</code></pre>
+<pre><code>sudo useradd -r -m -s /sbin/nologin coinrush
+sudo chown -R coinrush:coinrush /opt/coinrush
+sudo systemctl daemon-reload
+sudo systemctl enable --now coinrush-streamer@coin1      # 1명용
+sudo systemctl enable --now coinrush-streamer@coin2      # 2명째 (GPU 여유가 있을 때)</code></pre>
+      <p>서비스 이름 뒤의 <code>@coin1</code>, <code>@coin2</code>가 <code>%i</code>로 들어가 스트리머 이름이 됩니다. 같은 설정 파일 하나로 브라우저 플레이어 수만큼 늘릴 수 있습니다.</p>
+
+      <h3>게임 서버(OCI)와 연동 확인</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>확인 위치</th><th>명령 / 방법</th><th>정상 결과</th></tr></thead>
+          <tbody>
+            <tr><td>☁️ OCI 시그널링</td><td><code>journalctl -u ps-signalling -f</code></td><td><code>New streamer connection: &lt;GPU 서버 IP&gt;</code>, <code>endpointIdConfirm</code></td></tr>
+            <tr><td>☁️ OCI 게임 서버</td><td><code>grep "Join succeeded" MyProject.log</code></td><td>GPU 서버의 클라이언트가 플레이어로 접속</td></tr>
+            <tr><td>📱 브라우저</td><td><code>http://coinrush.taeun.org:8080</code> → CLICK TO START</td><td>게임 화면, 점수판, 남은 시간 표시</td></tr>
+            <tr><td>🖥️ GPU 서버 (Linux)</td><td><code>nvidia-smi</code></td><td>MyProject 프로세스가 GPU 사용 중</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>여러 스트리머를 띄웠다면 브라우저 주소에 <code>?StreamerId=coin2</code>처럼 붙여 원하는 스트리머를 고를 수 있습니다. 빈 스트리머를 자동으로 배정하려면 매치메이커가 추가로 필요합니다.</p>
+    </section>
+
+    <section id="change">
+      <h2>10. 서버 변경 시 바꿀 것</h2>
+      <p>게임 서버·시그널링·TURN은 OCI에, 화면을 만드는 클라이언트는 GPU 서버에 두고 모든 접속 주소를 <code>coinrush.taeun.org</code>로 통일해 두었기 때문에, 서버를 옮겨도 바꿀 곳이 적습니다.</p>
+
+      <h3>GPU 서버를 바꿀 때 (예: 집 PC → 클라우드 GPU)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>순서</th><th>위치</th><th>할 일</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>새 GPU 서버</td><td>9장대로 클라이언트 설치 + 자동 실행 등록 (실행 인자는 그대로)</td></tr>
+            <tr><td>2</td><td>☁️ OCI 보안 목록 / nftables</td><td>TCP 8888(스트리머 접속)을 <strong>새 GPU 서버 IP</strong>에서 허용</td></tr>
+            <tr><td>3</td><td>☁️ OCI 시그널링 로그</td><td>새 GPU 서버에서 <code>New streamer connection</code> 확인</td></tr>
+            <tr><td>4</td><td>기존 GPU 서버</td><td>스트리머 중지 (같은 <code>PixelStreamingID</code>가 두 개면 충돌)</td></tr>
+            <tr><td>5</td><td>☁️ OCI 보안 목록 / nftables</td><td>기존 GPU 서버 IP 허용 규칙 삭제</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><strong>바꾸지 않아도 되는 것</strong>: 게임 C++ 코드, OCI 게임 서버, DNS, 설치형 클라이언트, 브라우저 주소. GPU 서버는 OCI로 <em>나가는</em> 연결만 하므로 GPU 서버 쪽 방화벽에 들어오는 포트를 열 필요도 없습니다.</p>
+
+      <h3>게임 서버(OCI)를 바꿀 때 (예: E2.1.Micro → A1)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>순서</th><th>위치</th><th>할 일</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>새 서버</td><td>리눅스 서버 패키지, systemd(ue-server, coturn, ps-signalling), nftables 구성 (A1은 ARM이라 <code>-serverplatform=LinuxArm64</code>로 다시 빌드)</td></tr>
+            <tr><td>2</td><td>새 서버 방화벽</td><td>UDP 7777, TCP 8080/8888, TCP·UDP 3478, UDP 49152–49252</td></tr>
+            <tr><td>3</td><td>새 서버 coturn</td><td><code>external-ip=&lt;새 공인 IP&gt;/&lt;새 사설 IP&gt;</code></td></tr>
+            <tr><td>4</td><td>새 서버 시그널링</td><td><code>--public_ip=&lt;새 공인 IP&gt;</code></td></tr>
+            <tr><td>5</td><td>Cloudflare DNS</td><td><code>coinrush.taeun.org</code> A 레코드를 새 IP로 변경 (DNS 전용 유지)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><strong>바꾸지 않아도 되는 것</strong>: 설치형 클라이언트, GPU 서버 실행 인자, TURN 주소(<code>peer_options.json</code>). 모두 도메인을 쓰므로 DNS만 바뀌면 다음 접속부터 새 서버로 연결됩니다.</p>
+    </section>
+
     <section id="trouble">
-      <h2>9. 트러블슈팅</h2>
+      <h2>11. 트러블슈팅</h2>
       <div class="table-wrap">
         <table>
           <thead><tr><th>증상</th><th>원인</th><th>해결</th></tr></thead>
@@ -337,7 +470,7 @@ ue_server_cpu_seconds_total 2.72</code></pre>
     </section>
 
     <section id="next">
-      <h2>10. 남은 과제</h2>
+      <h2>12. 남은 과제</h2>
       <ul>
         <li>HTTPS 적용(도메인 + 인증서), 시그널링 서버의 스트리머/플레이어 토큰 인증</li>
         <li>nftables로 IP별 UDP rate limit, 헤드리스 봇 부하 테스트로 틱 한계 측정</li>
