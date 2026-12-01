@@ -1,0 +1,398 @@
+---
+title: 유니티 FPS 게임 RiftLine — 에디터 없이 CLI로 만드는 빌드 파이프라인
+short_title: 유니티 FPS RiftLine
+type: project
+anchor: unity-riftline
+order: 230
+featured: false
+summary: Unity 6.3 LTS로 PC·모바일 겸용 FPS를 만들고, 씬 구성부터 빌드까지 배치 모드 CLI 한 줄로 처리
+problem: >-
+  태블릿(8GB)과 테더링 환경이라 집 PC의 유니티 에디터를 원격 데스크톱으로 오래 조작하기 어려웠습니다.
+  유니티 작업은 클릭이 많은 GUI 위주이고, 나중에 Android 스토어 출시와 오라클 클라우드 ARM 서버 배포까지 고려해 처음부터 설정을 맞춰야 했습니다.
+action: >-
+  Linux ARM64 서버 빌드가 되는 Unity 6.3 LTS를 고르고, Google Play 기준(API 36, IL2CPP + ARM64, 적응형 아이콘)으로 프로젝트를 설정했습니다.
+  아이콘 지정, 씬 생성, 빌드를 모두 C# 에디터 스크립트로 코드화하고 PowerShell 래퍼(rift.ps1)로 배치 모드를 실행했으며,
+  코드는 VS Code Remote Tunnels로 태블릿에서 작성했습니다.
+result: >-
+  rift.ps1 scene / win 명령 한 줄로 테스트 아레나 생성과 Windows 빌드가 끝나고(재빌드 18초), 결과물을 태블릿에서 바로 플레이합니다.
+  라이플·칼·일시정지 메뉴와 PC·게임패드·터치 입력을 Input System 하나로 처리합니다.
+link_label: 유니티 FPS RiftLine
+skill_group: "게임 개발 · 유니티"
+skill_order: 10
+skill: "유니티 CLI 빌드 파이프라인 — 배치 모드 executeMethod, 에디터 스크립트로 씬·아이콘·빌드 자동화"
+toc_label: "유니티 CLI 빌드 파이프라인"
+---
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>유니티 FPS 게임 RiftLine — 에디터 없이 CLI로 만드는 빌드 파이프라인 — 황태운</title>
+  <meta name="description" content="Unity 6.3 LTS로 PC·모바일 겸용 FPS를 만들고, 에디터 스크립트와 배치 모드로 씬 생성부터 Windows·Android 빌드까지 CLI로 처리한 과정" />
+  <meta name="theme-color" content="#1a73e8" />
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="stylesheet" href="../../assets/style.css" />
+  <link rel="stylesheet" href="../../assets/side-toc.css" />
+  <style>
+    .table-wrap { overflow-x: auto; margin: 0.6rem 0 1rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+    th, td { border: 1px solid var(--border); padding: 0.5rem 0.7rem; text-align: left; vertical-align: top; }
+    th { background: var(--accent-soft); color: var(--accent); font-weight: 700; white-space: nowrap; }
+    pre { overflow-x: auto; }
+    .arch { margin: 1rem 0 1.4rem; }
+    .arch svg { width: 100%; height: auto; display: block; font-family: inherit; }
+    .arch .zone { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+    .arch .box { fill: var(--card, transparent); stroke: var(--border); stroke-width: 1.5; }
+    .arch .chip { fill: var(--card, #fff); stroke: var(--border); }
+    .arch .plan { stroke: var(--accent); stroke-dasharray: 5 3; }
+    .arch text { fill: var(--text); font-size: 13px; }
+    .arch .title { font-size: 15px; font-weight: 700; }
+    .arch .strong { font-weight: 700; }
+    .arch .muted { fill: var(--muted); font-size: 12px; }
+    .arch .label { fill: var(--accent); font-size: 12px; font-weight: 500; }
+    .arch .line { stroke: var(--accent); stroke-width: 2; fill: none; }
+    .arch .dash { stroke-dasharray: 6 4; }
+    .arch .ah { fill: var(--accent); }
+    .arch figcaption { margin-top: 0.4rem; color: var(--muted); font-size: 0.88rem; }
+    .screenshot { margin: 0.8rem 0 1.2rem; }
+    .screenshot img, .screenshot video { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; }
+    .screenshot figcaption { margin-top: 0.4rem; color: var(--muted); font-size: 0.88rem; }
+    .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.7rem; margin: 0.8rem 0 1.2rem; }
+    .shots figure { margin: 0; }
+    .shots img { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; }
+    .shots figcaption { margin-top: 0.3rem; color: var(--muted); font-size: 0.85rem; }
+    .note { background: var(--accent-soft); border-left: 4px solid var(--accent); padding: 12px 16px; border-radius: 6px; margin: 1.2em 0; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.7rem; margin: 1rem 0 1.4rem; }
+    .stat { border: 1px solid var(--border); border-radius: 8px; padding: 0.7rem 0.9rem; }
+    .stat b { display: block; font-size: 1.3rem; color: var(--accent); }
+    .stat span { font-size: 0.85rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="page-layout">
+  <details class="side-toc" id="toc" open>
+    <summary>목차</summary>
+    <nav aria-label="목차">
+      <ol>
+        <li><a href="#overview">1. 개요 및 구성</a></li>
+        <li><a href="#engine">2. 엔진 버전 선택</a></li>
+        <li><a href="#install">3. 설치와 폴더 구성</a></li>
+        <li><a href="#store">4. 스토어 기준 프로젝트 설정</a></li>
+        <li><a href="#cli">5. CLI 빌드 파이프라인</a></li>
+        <li><a href="#gameplay">6. 게임플레이 C#</a></li>
+        <li><a href="#remote">7. 원격 작업 방식</a></li>
+        <li><a href="#trouble">8. 트러블슈팅</a></li>
+        <li><a href="#next">9. 남은 과제</a></li>
+      </ol>
+    </nav>
+  </details>
+
+  <main>
+    <a href="../../index.html" class="back-link">← 메인으로</a>
+
+    <header>
+      <p class="tagline">시스템 인프라 운영</p>
+      <h1>유니티 FPS 게임 RiftLine — 에디터 없이 CLI로 만드는 빌드 파이프라인</h1>
+      <p class="lead">Unity 6.3 LTS로 PC와 모바일에서 함께 쓰는 1인칭 슈팅 게임을 만들었습니다. 에디터를 열어 클릭하는 대신, 씬 구성과 빌드를 C# 에디터 스크립트로 코드화하고 명령 한 줄로 실행합니다. 언리얼 <a href="../ue-coin-rush/">Coin Rush</a>에 이은 두 번째 게임 엔진 실습이며, 다음 단계에서 오라클 클라우드 ARM 서버로 멀티플레이를 붙일 예정입니다.</p>
+    </header>
+
+    <section id="overview">
+      <h2>1. 개요 및 구성</h2>
+      <div class="stats">
+        <div class="stat"><b>1줄</b><span>씬 생성 · 빌드 명령</span></div>
+        <div class="stat"><b>3m23s → 54s</b><span>첫 빌드 → 재빌드 (Unity 실행 포함)</span></div>
+        <div class="stat"><b>97.7MB</b><span>Windows 빌드 (압축 37MB)</span></div>
+        <div class="stat"><b>API 36</b><span>Android 16 타깃 · IL2CPP ARM64</span></div>
+      </div>
+
+      <figure class="screenshot">
+        <video src="images/01-demo.mp4" poster="images/02-play-rifle.jpg" controls muted loop playsinline preload="metadata"></video>
+        <figcaption>시연 영상 (12초) — 라이플 사격·재장전, 칼 전환. 태블릿에서 Windows 빌드를 실행해 Xbox Game Bar로 녹화</figcaption>
+      </figure>
+
+      <figure class="arch">
+        <svg viewBox="0 0 880 400" role="img" aria-label="RiftLine 작업 구성도">
+          <defs>
+            <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" class="ah"/>
+            </marker>
+          </defs>
+
+          <!-- tablet -->
+          <rect class="box" x="20" y="30" width="230" height="150" rx="12"/>
+          <text class="title" x="38" y="60">💻 태블릿 (8GB, 테더링)</text>
+          <rect class="chip" x="38" y="75" width="194" height="42" rx="8"/>
+          <text class="strong" x="50" y="101">VS Code (원격 터널)</text>
+          <rect class="chip" x="38" y="125" width="194" height="42" rx="8"/>
+          <text class="strong" x="50" y="151">RiftLine.exe 플레이</text>
+
+          <!-- home pc -->
+          <rect class="zone" x="330" y="15" width="300" height="370" rx="14"/>
+          <text class="title" x="350" y="45">🖥 집 PC (빌드 전용)</text>
+          <text class="muted" x="350" y="64">Unity 6.3 LTS · 에디터 창 없이 실행</text>
+          <rect class="chip" x="350" y="80" width="260" height="52" rx="8"/>
+          <text class="strong" x="364" y="102">rift.ps1 scene | win | apk</text>
+          <text class="muted" x="364" y="121">PowerShell 래퍼 · 잠금 확인 · 로그 요약</text>
+          <rect class="chip" x="350" y="145" width="260" height="52" rx="8"/>
+          <text class="strong" x="364" y="167">Unity.exe -batchmode</text>
+          <text class="muted" x="364" y="186">-executeMethod RiftLineCli.*</text>
+          <rect class="chip" x="350" y="210" width="260" height="52" rx="8"/>
+          <text class="strong" x="364" y="232">에디터 스크립트 (C#)</text>
+          <text class="muted" x="364" y="251">아이콘 · 아레나 씬 · 빌드 설정</text>
+          <rect class="chip" x="350" y="275" width="260" height="52" rx="8"/>
+          <text class="strong" x="364" y="297">E:\Unity\Build</text>
+          <text class="muted" x="364" y="316">Windows · Android(APK/AAB) · Server</text>
+          <text class="muted" x="350" y="360">Logs\cli\*.log 로 결과 확인</text>
+
+          <!-- targets -->
+          <rect class="box" x="700" y="30" width="165" height="70" rx="12"/>
+          <text class="title" x="716" y="60">📱 Android</text>
+          <text class="muted" x="716" y="82">APK 설치 · AAB(스토어)</text>
+          <rect class="box plan" x="700" y="130" width="165" height="90" rx="12"/>
+          <text class="title" x="716" y="160">☁️ OCI A1 (ARM)</text>
+          <text class="muted" x="716" y="182">Linux ARM64 서버</text>
+          <text class="muted" x="716" y="200">UDP 7778 · 예정</text>
+
+          <!-- arrows -->
+          <path class="line" d="M250,96 L345,106" marker-end="url(#ah)"/>
+          <text class="label" x="262" y="86">코드 · 명령</text>
+          <path class="line dash" d="M345,300 L250,155" marker-end="url(#ah)"/>
+          <text class="label" x="232" y="250">zip 다운로드</text>
+          <path class="line dash" d="M610,300 L700,70" marker-end="url(#ah)"/>
+          <path class="line dash" d="M610,300 L700,180" marker-end="url(#ah)"/>
+        </svg>
+        <figcaption>태블릿은 코드 편집과 플레이만, 무거운 엔진 작업은 집 PC가 배치 모드로 처리. 원격 데스크톱 화면 전송은 쓰지 않음 (점선 OCI는 다음 단계)</figcaption>
+      </figure>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>항목</th><th>내용</th></tr></thead>
+          <tbody>
+            <tr><td>엔진</td><td>Unity 6.3 LTS (6000.3.29f1), Universal 3D(URP) 템플릿, Input System</td></tr>
+            <tr><td>개발 PC</td><td>집 PC(32GB)에서 빌드, 태블릿에서 VS Code Remote Tunnels로 코드 작성 (<a href="../ue-remote-dev/">언리얼 원격 개발 환경</a>과 같은 터널 재사용)</td></tr>
+            <tr><td>대상 플랫폼</td><td>Windows(x64), Android(API 26~36, ARM64), Linux ARM64 서버(예정)</td></tr>
+            <tr><td>스토어</td><td>Google Play 기준(API 36, IL2CPP ARM64, 적응형 아이콘)으로 설정. 서명된 AAB 빌드와 검증은 다음 단계, 실제 Play Console 등록은 하지 않음</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="engine">
+      <h2>2. 엔진 버전 선택</h2>
+      <p>Unity Hub가 "추천"으로 보여 준 버전은 6.6이었지만, 서버를 올릴 오라클 클라우드 무료 VM이 <strong>ARM(Ampere A1)</strong>이라 Linux ARM64 데디케이티드 서버 빌드가 되는지를 먼저 기준으로 삼았습니다.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>버전</th><th>구분</th><th>Linux ARM64 서버</th><th>판단</th></tr></thead>
+          <tbody>
+            <tr><td>6.0 LTS</td><td>장기 지원</td><td>❌</td><td>ARM64 서버 빌드 불가</td></tr>
+            <tr><td><strong>6.3 LTS</strong></td><td>장기 지원</td><td>✅ (IL2CPP 필수)</td><td><strong>선택</strong> — ARM64 서버를 지원하는 첫 LTS</td></tr>
+            <tr><td>6.6</td><td>Supported (비 LTS)</td><td>✅</td><td>기능은 최신이지만 변경이 잦고 자료가 적음</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note"><strong>ARM 서버는 IL2CPP만 됩니다.</strong> 기본값인 Mono로 Linux ARM64 서버를 빌드하면 <code>Conversion to Bee architecture not implemented ... arm64</code> 오류가 납니다. 그래서 모바일과 서버 모두 처음부터 IL2CPP로 통일했습니다.</div>
+      <figure class="screenshot">
+        <img src="images/11-hub-editor-versions.jpg" alt="Unity Hub 에디터 설치 목록" loading="lazy" />
+        <figcaption>Hub의 정식 릴리스 목록 — 이름이 "Unity 6"이 아니라 <code>6000.x</code>로 표시됨</figcaption>
+      </figure>
+    </section>
+
+    <section id="install">
+      <h2>3. 설치와 폴더 구성</h2>
+      <p>엔진, 프로젝트, 빌드 결과물, 서명 키를 한 드라이브에서 분리했습니다. 서명 키를 프로젝트 밖에 두면 나중에 git에 실수로 올라가지 않습니다.</p>
+<pre><code>E:\Unity
+├─ Editor            ← 에디터 (Hub 설치 위치)
+├─ Hub-Downloads
+├─ Projects\RiftLine ← 프로젝트
+├─ Build\Windows | Android | Server
+├─ Keystore          ← 서명 키 (프로젝트 밖)
+├─ Tools\bundletool
+└─ Assets-Source\Icons</code></pre>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>모듈</th><th>설치</th><th>이유</th></tr></thead>
+          <tbody>
+            <tr><td>Android Build Support + OpenJDK + SDK & NDK</td><td>✅</td><td>APK / AAB 빌드</td></tr>
+            <tr><td>Linux Build Support (IL2CPP)</td><td>✅</td><td>ARM64 서버는 IL2CPP 필수</td></tr>
+            <tr><td>Linux Dedicated Server Build Support</td><td>✅</td><td>OCI 서버 빌드</td></tr>
+            <tr><td>Microsoft Visual Studio Community</td><td>❌ (기본 체크 해제)</td><td>이미 설치돼 있고 코드는 VS Code로 작성</td></tr>
+            <tr><td>iOS·Mac·Web·언어 팩 등</td><td>❌</td><td>대상 아님 (디스크 절약)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="shots">
+        <figure><img src="images/10-hub-install-location.jpg" alt="Hub 설치 위치를 E 드라이브로 변경" loading="lazy" /><figcaption>설치·다운로드 위치를 E:로</figcaption></figure>
+        <figure><img src="images/12-hub-modules-android.jpg" alt="Android 모듈 선택 화면" loading="lazy" /><figcaption>VS가 기본 체크돼 있어 해제</figcaption></figure>
+        <figure><img src="images/13-hub-modules-linux.jpg" alt="Linux IL2CPP·Dedicated Server 모듈" loading="lazy" /><figcaption>Linux IL2CPP·서버 모듈</figcaption></figure>
+        <figure><img src="images/14-hub-installs-done.jpg" alt="6.3 LTS 설치 완료, 6.6 제거 중" loading="lazy" /><figcaption>6.3 LTS가 E:에 설치됨 (Android·Linux·Windows)</figcaption></figure>
+      </div>
+      <p>템플릿은 <strong>Universal 3D(URP)</strong>를 썼습니다. 모바일과 PC 모두에 맞고, 3D(Built-in)은 6.5부터 지원이 중단되는 방식입니다. 학습용 FPS Microgame은 싱글플레이 구조라 Netcode를 붙이기 어렵고, 직접 작성한 부분과 섞여서 쓰지 않았습니다.</p>
+    </section>
+
+    <section id="store">
+      <h2>4. 스토어 기준 프로젝트 설정</h2>
+      <p>패키지 이름처럼 한 번 올리면 바꿀 수 없는 값과 Google Play 제출 요건을 프로젝트를 만들자마자 맞췄습니다. 2026년 8월 31일부터 신규 앱은 Android 16(API 36)을 타깃해야 제출할 수 있습니다.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>항목</th><th>값</th><th>이유</th></tr></thead>
+          <tbody>
+            <tr><td>Package Name</td><td><code>com.taeun.riftline</code></td><td>업로드 후 영구히 변경 불가</td></tr>
+            <tr><td>Min / Target API</td><td>26 (Android 8.0) / <strong>36 (Android 16)</strong></td><td>Play 신규 앱 요건</td></tr>
+            <tr><td>Scripting Backend</td><td>IL2CPP</td><td>64비트 요건 + ARM 서버와 통일</td></tr>
+            <tr><td>Target Architectures</td><td>ARM64만 (ARMv7 해제)</td><td>Play 64비트 요건, 빌드 크기 감소</td></tr>
+            <tr><td>Internet Access</td><td>Require</td><td>멀티플레이 접속 (Auto 감지에 맡기지 않음)</td></tr>
+            <tr><td>Version / Bundle Version Code</td><td>0.1.0 / 1</td><td>업로드할 때마다 코드 +1</td></tr>
+            <tr><td>서버 주소</td><td>IP 대신 서브도메인 (Cloudflare DNS 전용)</td><td>서버를 옮겨도 앱 재배포 불필요. Cloudflare 무료 프록시는 UDP를 통과시키지 않음</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="shots">
+        <figure><img src="images/20-player-identification.jpg" alt="Player 설정 Identification과 Configuration" loading="lazy" /><figcaption>Identification · IL2CPP · ARM64</figcaption></figure>
+        <figure><img src="images/21-player-internet-access.jpg" alt="Internet Access Require" loading="lazy" /><figcaption>Internet Access = Require, App Category = Game</figcaption></figure>
+      </div>
+      <h3>아이콘과 스토어 그래픽</h3>
+      <p>조준선을 바탕으로 한 오리지널 아이콘을 SVG로 그려 PNG로 만들었습니다. 스토어 규정에 맞춰 글자를 넣지 않았고, 원형·둥근 사각형으로 잘려도 핵심이 안전 영역 안에 들어가도록 전경과 배경 레이어를 나눴습니다.</p>
+      <div class="shots">
+        <figure><img src="images/23-icon-masks.png" alt="둥근 사각형과 원형 마스크를 적용한 아이콘" loading="lazy" /><figcaption>런처 마스크 확인 (둥근 사각형 · 원형)</figcaption></figure>
+        <figure><img src="images/24-feature-graphic.jpg" alt="1024x500 스토어 피처 그래픽" loading="lazy" /><figcaption>스토어 피처 그래픽 1024×500</figcaption></figure>
+      </div>
+      <div class="note"><strong>실제 등록은 하지 않음</strong>: 2023년 11월 이후 만든 개인 개발자 계정은 테스터 12명이 14일간 비공개 테스트를 해야 출시를 신청할 수 있습니다. 그래서 제출 형식(서명된 AAB)까지만 만들고, Google의 bundletool로 AAB → 기기별 APK 변환·설치를 PC에서 검증하는 것으로 대신할 계획입니다.</div>
+    </section>
+
+    <section id="cli">
+      <h2>5. CLI 빌드 파이프라인</h2>
+      <p>유니티는 에디터 창 없이 실행하는 <strong>배치 모드</strong>에서 지정한 C# 정적 메서드를 호출할 수 있습니다. 클릭으로 하던 작업을 에디터 스크립트로 옮기고, PowerShell 래퍼로 감쌌습니다.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>명령</th><th>호출 메서드</th><th>하는 일</th></tr></thead>
+          <tbody>
+            <tr><td><code>.\rift.ps1 scene</code></td><td><code>RiftLineCli.BuildArena</code></td><td>재질 생성 → 60×60m 아레나·엄폐물·표적 → 플레이어·카메라·총/칼 모델 → HUD·모바일 버튼·일시정지 메뉴 → 씬 저장, 빌드 목록 등록</td></tr>
+            <tr><td><code>.\rift.ps1 win</code></td><td><code>RiftLineCli.BuildWindows</code></td><td><code>E:\Unity\Build\Windows\RiftLine.exe</code></td></tr>
+            <tr><td><code>.\rift.ps1 apk</code></td><td><code>RiftLineCli.BuildApk</code></td><td><code>Build\Android\RiftLine-&lt;버전&gt;.apk</code></td></tr>
+            <tr><td>(에디터 로드 시 자동)</td><td><code>RiftLineIconSetup</code></td><td>적응형 아이콘 6개 크기 + 기본 아이콘 지정</td></tr>
+          </tbody>
+        </table>
+      </div>
+<pre><code># rift.ps1 핵심 부분
+$argv = "-batchmode -quit -projectPath `"$PROJ`" -buildTarget $target -executeMethod $method -logFile `"$log`""
+$p = Start-Process $UNITY -ArgumentList $argv -Wait -PassThru -NoNewWindow
+Select-String $log -Pattern "\[RiftLine\]|error CS|Exception:" | Select-Object -Last 10
+exit $p.ExitCode</code></pre>
+<pre><code>PS&gt; .\rift.ps1 scene
+[scene] ExitCode=0  24s
+[RiftLine] arena scene saved: Assets/Scenes/Arena.unity
+PS&gt; .\rift.ps1 win
+[win] ExitCode=0  54s
+[RiftLine] build StandaloneWindows64: Succeeded, 97.7 MB, 00:18 -&gt; E:\Unity\Build\Windows\RiftLine.exe</code></pre>
+      <ul>
+        <li><strong>종료 코드로 성공 판단</strong>: 빌드 결과가 <code>Succeeded</code>가 아니면 스크립트가 <code>EditorApplication.Exit(1)</code>로 끝내서, 래퍼의 <code>ExitCode</code>만 봐도 됩니다.</li>
+        <li><strong>로그 요약</strong>: 실행마다 <code>Logs\cli\&lt;명령&gt;-&lt;시각&gt;.log</code>에 전체 로그를 남기고, 화면에는 <code>[RiftLine]</code> 태그와 컴파일 오류만 보여 줍니다.</li>
+        <li><strong>에디터 잠금 확인</strong>: 같은 프로젝트를 에디터와 배치 모드가 동시에 열 수 없어, 실행 전에 <code>Temp\UnityLockfile</code>과 Unity 프로세스를 확인합니다.</li>
+        <li><strong>씬도 코드</strong>: 씬 파일을 손으로 고치지 않고 매번 스크립트로 다시 만들기 때문에, 배치를 바꿀 때도 diff로 변경 내용을 확인할 수 있습니다.</li>
+      </ul>
+      <figure class="screenshot">
+        <img src="images/30-first-build-play.jpg" alt="첫 Windows 빌드 실행 화면" loading="lazy" />
+        <figcaption>첫 빌드 — 아레나와 이동만 있던 단계. 이후 무기와 메뉴를 같은 명령으로 다시 생성</figcaption>
+      </figure>
+    </section>
+
+    <section id="gameplay">
+      <h2>6. 게임플레이 C#</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>스크립트</th><th>역할</th></tr></thead>
+          <tbody>
+            <tr><td><code>PlayerController</code></td><td>CharacterController 이동·점프·중력, 마우스/스틱/터치 시점. 화면 오른쪽 절반을 드래그하면 시점 회전 (버튼 영역은 제외)</td></tr>
+            <tr><td><code>WeaponHolder</code></td><td>라이플: 히트스캔 레이캐스트, 30발 탄창, 재장전 1.5초, 반동(화면 + 총 모델), 총구 섬광. 칼: 휘두르기 애니메이션, SphereCast 근접 판정</td></tr>
+            <tr><td><code>Target</code></td><td>피격 시 깜빡임, 체력 0이면 숨겼다가 3초 뒤 재등장</td></tr>
+            <tr><td><code>PauseMenu</code></td><td>Esc·게임패드 Start·모바일 II 버튼. 계속하기, 시점 감도(PlayerPrefs 저장), 종료. <strong>게임 시간은 멈추지 않음</strong> (멀티플레이에서는 혼자 시간을 멈출 수 없으므로)</td></tr>
+            <tr><td><code>MobileOnly</code></td><td>모바일에서만 화면 조이스틱·버튼 표시. PC에서도 <code>RiftLine.exe -touch</code>로 켤 수 있음</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>입력을 하나로: 화면 버튼 = 가상 게임패드</h3>
+      <p>모바일 화면 버튼은 별도 코드 없이 Input System의 <code>OnScreenStick</code> / <code>OnScreenButton</code>이 <strong>가상 게임패드</strong>를 누르는 방식입니다. 그래서 게임 코드는 키보드·마우스와 게임패드만 처리하면 PC·패드·터치가 모두 동작합니다.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>동작</th><th>PC</th><th>게임패드</th><th>모바일 화면</th></tr></thead>
+          <tbody>
+            <tr><td>이동</td><td>WASD</td><td>왼쪽 스틱</td><td>왼쪽 조이스틱 → <code>&lt;Gamepad&gt;/leftStick</code></td></tr>
+            <tr><td>사격</td><td>마우스 왼쪽</td><td>RT</td><td>FIRE → <code>rightTrigger</code></td></tr>
+            <tr><td>점프</td><td>Space</td><td>A</td><td>JUMP → <code>buttonSouth</code></td></tr>
+            <tr><td>무기 전환</td><td>Q, 1/2</td><td>Y</td><td>SWAP → <code>buttonNorth</code></td></tr>
+            <tr><td>재장전</td><td>R (빈 탄창은 자동)</td><td>X</td><td>R → <code>buttonWest</code></td></tr>
+            <tr><td>일시정지</td><td>Esc</td><td>Start</td><td>II 버튼</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="shots">
+        <figure><img src="images/02-play-rifle.jpg" alt="라이플 사격 중 탄약 23/30" loading="lazy" /><figcaption>라이플 — 탄약 표시 23 / 30</figcaption></figure>
+        <figure><img src="images/03-play-reload.jpg" alt="재장전 모션" loading="lazy" /><figcaption>재장전 — 총을 기울이는 코드 애니메이션</figcaption></figure>
+        <figure><img src="images/04-play-knife.jpg" alt="칼 장착" loading="lazy" /><figcaption>칼 — 한 번에 표적 처치</figcaption></figure>
+      </div>
+      <div class="note"><strong>마우스를 다시 잡는 클릭이 총을 쏘지 않게</strong>: Esc로 마우스를 풀었다가 게임 창을 클릭해 다시 잡을 때, 그 클릭이 사격으로 처리되는 문제가 있습니다. <code>PauseMenu.BlockGameplay</code>에서 일시정지 중, 마우스가 안 잡힌 상태, 다시 잡은 직후 1프레임 동안은 이동·사격 입력을 모두 무시하도록 한곳에 모았습니다.</div>
+      <p>총과 칼 모델도 외부 에셋 없이 큐브로 조립했습니다(콜라이더·그림자 제거). 모든 코드를 직접 작성해서 다음 단계의 Netcode 동기화 대상을 명확히 나눌 수 있습니다.</p>
+    </section>
+
+    <section id="remote">
+      <h2>7. 원격 작업 방식</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>작업</th><th>방법</th><th>원격 데스크톱(RDP)</th></tr></thead>
+          <tbody>
+            <tr><td>코드 작성</td><td>VS Code 터널, 터미널에서 <code>code 경로</code>로 원격 파일을 바로 열어 편집</td><td>불필요</td></tr>
+            <tr><td>설정·씬·빌드</td><td><code>rift.ps1</code> (배치 모드)</td><td>불필요</td></tr>
+            <tr><td>결과 확인</td><td>로그 요약, 종료 코드</td><td>불필요</td></tr>
+            <tr><td>플레이 테스트</td><td>빌드 zip(37MB)을 VS Code 탐색기에서 다운로드해 태블릿에서 직접 실행</td><td>불필요</td></tr>
+            <tr><td>초기 설치</td><td>Unity Hub 로그인·모듈 선택</td><td>최초 1회만</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>RDP는 화면을 계속 전송해 테더링 데이터를 많이 쓰지만, 이 방식은 텍스트와 빌드 결과물만 오갑니다. 집 PC는 빌드 서버 역할만 합니다.</p>
+    </section>
+
+    <section id="trouble">
+      <h2>8. 트러블슈팅</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>증상</th><th>원인</th><th>해결</th></tr></thead>
+          <tbody>
+            <tr><td>설치 위치를 바꿨는데 6.6이 C:에 설치돼 있음</td><td>Hub 첫 실행 시 추천 버전이 자동 설치됨 (위치 변경 전)</td><td>6.3 설치 완료 후 6.6 제거</td></tr>
+            <tr><td>새 프로젝트에 Universal 3D 템플릿이 없음</td><td>템플릿 목록 필터가 "학습"으로 설정됨</td><td>필터를 "모두"로 변경</td></tr>
+            <tr><td><code>FMOD failed to initialize the output device</code></td><td>RDP 원격 오디오가 "재생 안 함"이라 세션에 출력 장치가 없음</td><td>원격 오디오를 "이 컴퓨터에서 재생"으로 변경. <em>Disable Unity Audio</em>는 빌드 소리까지 꺼서 사용하지 않음</td></tr>
+            <tr><td>PowerShell에 긴 코드를 붙여넣다 <code>ArgumentOutOfRangeException</code></td><td>Windows 기본 PSReadLine이 창보다 긴 여러 줄 입력을 다시 그리다 실패</td><td>긴 코드는 VS Code 편집기에서 파일로 작성, 터미널에는 짧은 명령만</td></tr>
+            <tr><td>VS Code에 zip을 끌어다 놨는데 경로만 입력됨</td><td>터미널 위에 놓으면 업로드가 아니라 로컬 경로 문자열이 입력됨. 데스크톱 VS Code에는 "업로드" 메뉴도 없음</td><td>원격 터미널의 <code>code &lt;경로&gt;</code>로 파일을 열어 붙여넣기</td></tr>
+            <tr><td>래퍼 출력에 <code>...Exception.cs</code> 줄이 잔뜩 나옴</td><td>빌드 리포트의 파일 이름이 검색어 <code>Exception</code>에 걸림</td><td>검색어를 실제 예외 형식인 <code>Exception:</code>으로 변경</td></tr>
+            <tr><td>배치 모드 로그의 <code>Access token is unavailable</code>, <code>Curl error 42</code></td><td>종료 시 온라인 토큰 갱신이 중단됨</td><td>라이선스는 Hub 로그인으로 유효, 무시 (ExitCode 0)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figure class="screenshot">
+        <img src="images/40-fmod-error.jpg" alt="FMOD 출력 장치 초기화 오류" loading="lazy" />
+        <figcaption>RDP 세션에서 에디터를 열면 하단에 표시되던 오디오 오류</figcaption>
+      </figure>
+    </section>
+
+    <section id="next">
+      <h2>9. 남은 과제</h2>
+      <ul>
+        <li>Netcode for GameObjects + Unity Transport로 멀티플레이 — 사격 판정은 서버 레이캐스트로 확정</li>
+        <li>Linux ARM64 서버(IL2CPP) 빌드를 OCI A1 VM에 배포 — systemd, firewalld·OCI 보안 목록 UDP 7778 (언리얼 서버 7777과 공존)</li>
+        <li>APK 휴대폰 설치·PC↔모바일 크로스플레이, 업로드 키스토어로 서명한 AAB를 bundletool로 검증</li>
+        <li>총 모델 전용 오버레이 카메라(벽에 붙으면 총구가 파고드는 문제), 효과음</li>
+      </ul>
+    </section>
+  </main>
+  </div>
+
+  <a href="#toc" class="to-toc">↑ 목차</a>
+
+  <footer>
+    <p>황태운 · 시스템 인프라 운영 관리자</p>
+  </footer>
+
+  <script src="../../assets/side-toc.js"></script>
+</body>
+</html>
