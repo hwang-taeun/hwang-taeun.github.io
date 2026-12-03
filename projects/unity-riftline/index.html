@@ -1,21 +1,26 @@
 ---
-title: 유니티 FPS 게임 RiftLine — 에디터 없이 CLI로 만드는 빌드 파이프라인
+title: 유니티 FPS 게임 RiftLine — CLI 빌드 파이프라인과 OCI 멀티플레이 서버
 short_title: 유니티 FPS RiftLine
 type: project
 anchor: unity-riftline
 order: 230
 featured: false
-summary: Unity 6.3 LTS로 PC·모바일 겸용 FPS를 만들고, 씬 구성부터 빌드까지 배치 모드 CLI 한 줄로 처리
+summary: Unity 6.3 LTS로 PC·Android 크로스플레이 FPS를 만들고, 서버 판정 멀티플레이를 OCI 무료 VM에 배포. 씬 생성부터 빌드·배포·서명 AAB까지 CLI 한 줄로 처리
 problem: >-
   태블릿(8GB)과 테더링 환경이라 집 PC의 유니티 에디터를 원격 데스크톱으로 오래 조작하기 어려웠습니다.
-  유니티 작업은 클릭이 많은 GUI 위주이고, 나중에 Android 스토어 출시와 오라클 클라우드 ARM 서버 배포까지 고려해 처음부터 설정을 맞춰야 했습니다.
+  유니티 작업은 클릭이 많은 GUI 위주이고, 멀티플레이 서버는 이미 언리얼 서버가 돌고 있는 1GB 무료 VM에 함께 올려야 했으며,
+  Android 스토어 제출 형식(서명된 AAB)까지 맞춰야 했습니다.
 action: >-
   Linux ARM64 서버 빌드가 되는 Unity 6.3 LTS를 고르고, Google Play 기준(API 36, IL2CPP + ARM64, 적응형 아이콘)으로 프로젝트를 설정했습니다.
   아이콘 지정, 씬 생성, 빌드를 모두 C# 에디터 스크립트로 코드화하고 PowerShell 래퍼(rift.ps1)로 배치 모드를 실행했으며,
   코드는 VS Code Remote Tunnels로 태블릿에서 작성했습니다.
+  Netcode for GameObjects로 이동은 클라이언트, 사격 판정은 서버가 맡는 구조를 만들고, Linux 헤드리스 서버를 systemd(메모리·CPU 상한)로 배포했으며
+  빌드 → 업로드 → 교체 → 롤백 대비를 rift.ps1 deploy 한 줄로 묶었습니다.
 result: >-
   rift.ps1 scene / win 명령 한 줄로 테스트 아레나 생성과 Windows 빌드가 끝나고(재빌드 18초), 결과물을 태블릿에서 바로 플레이합니다.
   라이플·칼·일시정지 메뉴와 PC·게임패드·터치 입력을 Input System 하나로 처리합니다.
+  서버는 113MB 메모리로 기존 언리얼 서버와 공존하며, 태블릿(Windows)과 Android 폰이 같은 서버에서 대전합니다.
+  업로드 키로 서명한 AAB를 bundletool·apksigner로 검증하고 실기기 설치까지 확인했습니다.
 link_label: 유니티 FPS RiftLine
 skill_group: "게임 개발 · 유니티"
 skill_order: 10
@@ -27,8 +32,8 @@ toc_label: "유니티 CLI 빌드 파이프라인"
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>유니티 FPS 게임 RiftLine — 에디터 없이 CLI로 만드는 빌드 파이프라인 — 황태운</title>
-  <meta name="description" content="Unity 6.3 LTS로 PC·모바일 겸용 FPS를 만들고, 에디터 스크립트와 배치 모드로 씬 생성부터 Windows·Android 빌드까지 CLI로 처리한 과정" />
+  <title>유니티 FPS 게임 RiftLine — CLI 빌드 파이프라인과 OCI 멀티플레이 서버 — 황태운</title>
+  <meta name="description" content="Unity 6.3 LTS로 PC·Android 크로스플레이 FPS를 만들고, Netcode 서버 판정 멀티플레이를 OCI 무료 VM에 배포한 과정. 배치 모드 CLI 빌드, 배포 자동화, 서명된 AAB 검증" />
   <meta name="theme-color" content="#1a73e8" />
   <link rel="icon" href="/favicon.ico" sizes="any" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -82,9 +87,13 @@ toc_label: "유니티 CLI 빌드 파이프라인"
         <li><a href="#store">4. 스토어 기준 프로젝트 설정</a></li>
         <li><a href="#cli">5. CLI 빌드 파이프라인</a></li>
         <li><a href="#gameplay">6. 게임플레이 C#</a></li>
-        <li><a href="#remote">7. 원격 작업 방식</a></li>
-        <li><a href="#trouble">8. 트러블슈팅</a></li>
-        <li><a href="#next">9. 남은 과제</a></li>
+        <li><a href="#multiplayer">7. 멀티플레이 (Netcode)</a></li>
+        <li><a href="#server">8. OCI 서버 배포</a></li>
+        <li><a href="#deploy">9. 배포 자동화</a></li>
+        <li><a href="#mobile">10. 모바일 · 스토어 빌드</a></li>
+        <li><a href="#remote">11. 원격 작업 방식</a></li>
+        <li><a href="#trouble">12. 트러블슈팅</a></li>
+        <li><a href="#next">13. 남은 과제</a></li>
       </ol>
     </nav>
   </details>
@@ -94,17 +103,17 @@ toc_label: "유니티 CLI 빌드 파이프라인"
 
     <header>
       <p class="tagline">시스템 인프라 운영</p>
-      <h1>유니티 FPS 게임 RiftLine — 에디터 없이 CLI로 만드는 빌드 파이프라인</h1>
-      <p class="lead">Unity 6.3 LTS로 PC와 모바일에서 함께 쓰는 1인칭 슈팅 게임을 만들었습니다. 에디터를 열어 클릭하는 대신, 씬 구성과 빌드를 C# 에디터 스크립트로 코드화하고 명령 한 줄로 실행합니다. 언리얼 <a href="../ue-coin-rush/">Coin Rush</a>에 이은 두 번째 게임 엔진 실습이며, 다음 단계에서 오라클 클라우드 ARM 서버로 멀티플레이를 붙일 예정입니다.</p>
+      <h1>유니티 FPS 게임 RiftLine — CLI 빌드 파이프라인과 OCI 멀티플레이 서버</h1>
+      <p class="lead">Unity 6.3 LTS로 PC와 모바일에서 함께 쓰는 1인칭 슈팅 게임을 만들었습니다. 에디터를 열어 클릭하는 대신, 씬 구성과 빌드를 C# 에디터 스크립트로 코드화하고 명령 한 줄로 실행합니다. 언리얼 <a href="../ue-coin-rush/">Coin Rush</a>에 이은 두 번째 게임 엔진 실습이며, 서버 판정 멀티플레이를 붙여 Coin Rush 서버가 돌고 있는 오라클 클라우드 무료 VM에 함께 배포했습니다. 태블릿(Windows)과 Android 폰이 같은 서버에서 대전하고, 스토어 제출용 서명 AAB까지 만들었습니다.</p>
     </header>
 
     <section id="overview">
       <h2>1. 개요 및 구성</h2>
       <div class="stats">
-        <div class="stat"><b>1줄</b><span>씬 생성 · 빌드 명령</span></div>
-        <div class="stat"><b>3m23s → 54s</b><span>첫 빌드 → 재빌드 (Unity 실행 포함)</span></div>
-        <div class="stat"><b>97.7MB</b><span>Windows 빌드 (압축 37MB)</span></div>
-        <div class="stat"><b>API 36</b><span>Android 16 타깃 · IL2CPP ARM64</span></div>
+        <div class="stat"><b>1줄</b><span>씬 · 빌드 · 서버 배포 명령</span></div>
+        <div class="stat"><b>113MB</b><span>헤드리스 서버 메모리 (1GB VM 공존)</span></div>
+        <div class="stat"><b>PC ↔ Android</b><span>같은 서버 크로스플레이</span></div>
+        <div class="stat"><b>34.8MB</b><span>서명 AAB 다운로드 크기 · API 36</span></div>
       </div>
 
       <figure class="screenshot">
@@ -113,7 +122,7 @@ toc_label: "유니티 CLI 빌드 파이프라인"
       </figure>
 
       <figure class="arch">
-        <svg viewBox="0 0 880 400" role="img" aria-label="RiftLine 작업 구성도">
+        <svg viewBox="0 0 880 450" role="img" aria-label="RiftLine 작업·서비스 구성도">
           <defs>
             <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" class="ah"/>
@@ -133,7 +142,7 @@ toc_label: "유니티 CLI 빌드 파이프라인"
           <text class="title" x="350" y="45">🖥 집 PC (빌드 전용)</text>
           <text class="muted" x="350" y="64">Unity 6.3 LTS · 에디터 창 없이 실행</text>
           <rect class="chip" x="350" y="80" width="260" height="52" rx="8"/>
-          <text class="strong" x="364" y="102">rift.ps1 scene | win | apk</text>
+          <text class="strong" x="364" y="102">rift.ps1 scene|win|apk|aab|server</text>
           <text class="muted" x="364" y="121">PowerShell 래퍼 · 잠금 확인 · 로그 요약</text>
           <rect class="chip" x="350" y="145" width="260" height="52" rx="8"/>
           <text class="strong" x="364" y="167">Unity.exe -batchmode</text>
@@ -149,21 +158,29 @@ toc_label: "유니티 CLI 빌드 파이프라인"
           <!-- targets -->
           <rect class="box" x="700" y="30" width="165" height="70" rx="12"/>
           <text class="title" x="716" y="60">📱 Android</text>
-          <text class="muted" x="716" y="82">APK 설치 · AAB(스토어)</text>
-          <rect class="box plan" x="700" y="130" width="165" height="90" rx="12"/>
-          <text class="title" x="716" y="160">☁️ OCI A1 (ARM)</text>
-          <text class="muted" x="716" y="182">Linux ARM64 서버</text>
-          <text class="muted" x="716" y="200">UDP 7778 · 예정</text>
+          <text class="muted" x="716" y="82">APK · 서명 AAB</text>
+          <rect class="zone" x="690" y="175" width="180" height="150" rx="12"/>
+          <text class="title" x="704" y="203">☁️ OCI 무료 VM</text>
+          <text class="muted" x="704" y="222">E2.1.Micro · 1GB · Rocky 9</text>
+          <rect class="chip" x="704" y="234" width="152" height="36" rx="8"/>
+          <text class="strong" x="714" y="257">RiftLine 서버 :7778</text>
+          <rect class="chip" x="704" y="278" width="152" height="36" rx="8"/>
+          <text class="muted" x="714" y="301">Coin Rush 서버 :7777</text>
 
           <!-- arrows -->
           <path class="line" d="M250,96 L345,106" marker-end="url(#ah)"/>
           <text class="label" x="262" y="86">코드 · 명령</text>
           <path class="line dash" d="M345,300 L250,155" marker-end="url(#ah)"/>
           <text class="label" x="232" y="250">zip 다운로드</text>
-          <path class="line dash" d="M610,300 L700,70" marker-end="url(#ah)"/>
-          <path class="line dash" d="M610,300 L700,180" marker-end="url(#ah)"/>
+          <path class="line dash" d="M610,290 L700,70" marker-end="url(#ah)"/>
+          <path class="line" d="M610,302 L688,252" marker-end="url(#ah)"/>
+          <text class="label" x="618" y="335">deploy (scp)</text>
+          <path class="line" d="M782,100 L782,172" marker-end="url(#ah)"/>
+          <text class="label" x="790" y="140">UDP</text>
+          <path class="line" d="M135,180 L135,420 L780,420 L780,328" marker-end="url(#ah)"/>
+          <text class="label" x="300" y="412">게임 접속 UDP 7778 (game.example.com)</text>
         </svg>
-        <figcaption>태블릿은 코드 편집과 플레이만, 무거운 엔진 작업은 집 PC가 배치 모드로 처리. 원격 데스크톱 화면 전송은 쓰지 않음 (점선 OCI는 다음 단계)</figcaption>
+        <figcaption>태블릿은 코드 편집과 플레이만, 무거운 엔진 작업은 집 PC가 배치 모드로 처리. 서버 빌드는 집 PC에서 OCI로 바로 배포하고, 태블릿·폰은 인터넷으로 같은 서버에 접속 (도메인은 예시 값)</figcaption>
       </figure>
 
       <div class="table-wrap">
@@ -172,8 +189,10 @@ toc_label: "유니티 CLI 빌드 파이프라인"
           <tbody>
             <tr><td>엔진</td><td>Unity 6.3 LTS (6000.3.29f1), Universal 3D(URP) 템플릿, Input System</td></tr>
             <tr><td>개발 PC</td><td>집 PC(32GB)에서 빌드, 태블릿에서 VS Code Remote Tunnels로 코드 작성 (<a href="../ue-remote-dev/">언리얼 원격 개발 환경</a>과 같은 터널 재사용)</td></tr>
-            <tr><td>대상 플랫폼</td><td>Windows(x64), Android(API 26~36, ARM64), Linux ARM64 서버(예정)</td></tr>
-            <tr><td>스토어</td><td>Google Play 기준(API 36, IL2CPP ARM64, 적응형 아이콘)으로 설정. 서명된 AAB 빌드와 검증은 다음 단계, 실제 Play Console 등록은 하지 않음</td></tr>
+            <tr><td>대상 플랫폼</td><td>Windows(x64) 클라이언트, Android(API 26~36, ARM64) 클라이언트, Linux x86_64 헤드리스 서버</td></tr>
+            <tr><td>네트워크</td><td>Netcode for GameObjects 2.11.2 + Unity Transport 2.7.4 (UDP), 서버 틱 30Hz</td></tr>
+            <tr><td>서버</td><td>Oracle Cloud Always Free E2.1.Micro(1GB) — 기존 언리얼 Coin Rush 서버와 같은 VM, systemd 서비스</td></tr>
+            <tr><td>스토어</td><td>Google Play 기준(API 36, IL2CPP ARM64, 적응형 아이콘)으로 설정, 업로드 키로 서명한 AAB를 bundletool·apksigner로 검증. 실제 Play Console 등록은 하지 않음</td></tr>
           </tbody>
         </table>
       </div>
@@ -193,6 +212,7 @@ toc_label: "유니티 CLI 빌드 파이프라인"
         </table>
       </div>
       <div class="note"><strong>ARM 서버는 IL2CPP만 됩니다.</strong> 기본값인 Mono로 Linux ARM64 서버를 빌드하면 <code>Conversion to Bee architecture not implemented ... arm64</code> 오류가 납니다. 그래서 모바일과 서버 모두 처음부터 IL2CPP로 통일했습니다.</div>
+      <p>실제 배포 단계에서 확인해 보니 ARM VM(A1)은 생성하지 못해, 서버는 기존 <strong>x86_64</strong> VM에 올렸습니다. x86_64 리눅스 서버는 Mono로도 빌드되고 추가 툴체인이 필요 없어서 서버만 Mono로 빌드했습니다. 6.3 LTS를 고른 덕분에 나중에 ARM VM으로 옮겨도 빌드 설정만 바꾸면 됩니다.</p>
       <figure class="screenshot">
         <img src="images/11-hub-editor-versions.jpg" alt="Unity Hub 에디터 설치 목록" loading="lazy" />
         <figcaption>Hub의 정식 릴리스 목록 — 이름이 "Unity 6"이 아니라 <code>6000.x</code>로 표시됨</figcaption>
@@ -258,7 +278,7 @@ toc_label: "유니티 CLI 빌드 파이프라인"
         <figure><img src="images/23-icon-masks.png" alt="둥근 사각형과 원형 마스크를 적용한 아이콘" loading="lazy" /><figcaption>런처 마스크 확인 (둥근 사각형 · 원형)</figcaption></figure>
         <figure><img src="images/24-feature-graphic.jpg" alt="1024x500 스토어 피처 그래픽" loading="lazy" /><figcaption>스토어 피처 그래픽 1024×500</figcaption></figure>
       </div>
-      <div class="note"><strong>실제 등록은 하지 않음</strong>: 2023년 11월 이후 만든 개인 개발자 계정은 테스터 12명이 14일간 비공개 테스트를 해야 출시를 신청할 수 있습니다. 그래서 제출 형식(서명된 AAB)까지만 만들고, Google의 bundletool로 AAB → 기기별 APK 변환·설치를 PC에서 검증하는 것으로 대신할 계획입니다.</div>
+      <div class="note"><strong>실제 등록은 하지 않음</strong>: 2023년 11월 이후 만든 개인 개발자 계정은 테스터 12명이 14일간 비공개 테스트를 해야 출시를 신청할 수 있습니다. 그래서 제출 형식(서명된 AAB)까지만 만들고, Google의 bundletool로 AAB → APK 변환과 실기기 설치를 검증하는 것으로 대신했습니다 (<a href="#mobile">10장</a>).</div>
     </section>
 
     <section id="cli">
@@ -271,6 +291,9 @@ toc_label: "유니티 CLI 빌드 파이프라인"
             <tr><td><code>.\rift.ps1 scene</code></td><td><code>RiftLineCli.BuildArena</code></td><td>재질 생성 → 60×60m 아레나·엄폐물·표적 → 플레이어·카메라·총/칼 모델 → HUD·모바일 버튼·일시정지 메뉴 → 씬 저장, 빌드 목록 등록</td></tr>
             <tr><td><code>.\rift.ps1 win</code></td><td><code>RiftLineCli.BuildWindows</code></td><td><code>E:\Unity\Build\Windows\RiftLine.exe</code></td></tr>
             <tr><td><code>.\rift.ps1 apk</code></td><td><code>RiftLineCli.BuildApk</code></td><td><code>Build\Android\RiftLine-&lt;버전&gt;.apk</code></td></tr>
+            <tr><td><code>.\rift.ps1 aab</code></td><td><code>RiftLineCli.BuildAab</code></td><td>키스토어 비밀번호 입력 → 버전 자동 증가 → 서명된 <code>RiftLine-&lt;버전&gt;.aab</code></td></tr>
+            <tr><td><code>.\rift.ps1 server</code></td><td><code>RiftLineCli.BuildServer</code></td><td>Linux x86_64 헤드리스 서버 (<code>-standaloneBuildSubtarget Server</code>, Mono)</td></tr>
+            <tr><td><code>.\rift.ps1 deploy</code></td><td>(Unity 없음)</td><td>서버 빌드 압축 → OCI 업로드 → 교체·재시작 (<a href="#deploy">9장</a>)</td></tr>
             <tr><td>(에디터 로드 시 자동)</td><td><code>RiftLineIconSetup</code></td><td>적응형 아이콘 6개 크기 + 기본 아이콘 지정</td></tr>
           </tbody>
         </table>
@@ -336,8 +359,168 @@ PS&gt; .\rift.ps1 win
       <p>총과 칼 모델도 외부 에셋 없이 큐브로 조립했습니다(콜라이더·그림자 제거). 모든 코드를 직접 작성해서 다음 단계의 Netcode 동기화 대상을 명확히 나눌 수 있습니다.</p>
     </section>
 
+    <section id="multiplayer">
+      <h2>7. 멀티플레이 (Netcode for GameObjects)</h2>
+      <p>Unity 6.3부터는 Netcode for GameObjects 2.x만 지원해서 2.11.2와 Unity Transport 2.7.4를 썼습니다. 플레이어는 네트워크 프리팹 하나(<code>NetPlayer</code>)이고, <strong>누가 무엇을 결정하는지</strong>를 먼저 나눴습니다.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>항목</th><th>결정권</th><th>방식</th></tr></thead>
+          <tbody>
+            <tr><td>이동 · 시점</td><td>각 클라이언트</td><td>자기 캐릭터를 움직이고 위치·시점(<code>PoseState</code>)을 소유자 쓰기 NetworkVariable로 전송. 다른 화면에서는 부드럽게 따라가고, 5m 넘게 차이 나면(부활 등) 바로 이동</td></tr>
+            <tr><td>라이플 판정</td><td><strong>서버</strong></td><td>클라이언트는 <code>FireRpc(origin, dir)</code>만 전송 → 서버가 레이캐스트로 명중 확정 → 체력 20 감소</td></tr>
+            <tr><td>칼 판정</td><td><strong>서버</strong></td><td><code>MeleeRpc</code> → 서버 SphereCast(반경 0.3m, 2.2m) → 100 피해</td></tr>
+            <tr><td>체력 · 킬 · 데스 · 사망</td><td><strong>서버</strong></td><td>서버만 쓸 수 있는 NetworkVariable. 값이 바뀌면 각 화면이 HUD·점수판·사망 화면을 갱신</td></tr>
+            <tr><td>부활</td><td><strong>서버</strong></td><td>3초 뒤 체력 회복 → 소유자에게만 <code>RespawnRpc</code>로 랜덤 위치 순간이동</td></tr>
+            <tr><td>명중 표시 · 탄도</td><td>서버 → 클라이언트</td><td>쏜 사람에게 <code>HitConfirmRpc</code>(킬이면 빨간 조준점), 나머지에게 <code>ShotFxRpc</code>로 탄도선</td></tr>
+          </tbody>
+        </table>
+      </div>
+<pre><code>[Rpc(SendTo.Server)]
+public void FireRpc(Vector3 origin, Vector3 dir)
+{
+    if (!ValidShot(origin, 0.08f)) return;       // 사망 중 · 연사 속도 · 위치 검증
+    if (Physics.Raycast(origin, dir.normalized, out var hit, 100f))
+    {
+        var victim = hit.collider.GetComponent&lt;NetPlayer&gt;();
+        if (victim != null &amp;&amp; victim != this) victim.TakeDamage(RifleDamage, this);
+    }
+}
+
+bool ValidShot(Vector3 origin, float minInterval)
+{
+    if (dead.Value || Time.time - lastFire &lt; minInterval) return false;
+    // 서버가 아는 내 눈 위치에서 2m 넘게 떨어진 곳에서 쐈다고 하면 무시
+    if ((origin - (transform.position + Vector3.up * 1.6f)).sqrMagnitude &gt; 4f) return false;
+    lastFire = Time.time;
+    Physics.SyncTransforms();   // 이번 프레임에 받은 위치를 물리 엔진에 반영
+    return true;
+}</code></pre>
+      <ul>
+        <li><strong>조작 방지</strong>: 클라이언트는 "맞혔다"를 보낼 수 없고 "여기서 이 방향으로 쐈다"만 보냅니다. 쏜 위치·연사 간격·사망 여부를 서버가 다시 검사합니다.</li>
+        <li><strong>사망한 플레이어</strong>: CharacterController(히트박스)를 꺼서 시체가 다시 맞지 않게 합니다.</li>
+        <li><strong>연습용 표적</strong>은 각자 화면에만 있는 로컬 오브젝트로 두어, 서버와 상관없이 혼자 연습할 수 있습니다.</li>
+        <li><strong>접속 화면</strong>: 서버 주소는 도메인으로 입력하고 클라이언트가 DNS로 IPv4를 찾아 Unity Transport에 넘깁니다(Transport는 IP만 받음). <strong>PRACTICE</strong>는 자기 PC에서 서버+클라이언트(Host)를 띄워 같은 코드 경로로 오프라인 플레이합니다.</li>
+        <li><strong>일시정지는 시간을 멈추지 않음</strong>: 멀티플레이에서는 혼자 시간을 멈출 수 없어서, 메뉴를 열어도 입력만 막고 중력·네트워크는 계속 돕니다. LEAVE MATCH로 접속을 끊고 시작 화면으로 돌아갑니다.</li>
+      </ul>
+      <div class="shots">
+        <figure><img src="images/50-connect-screen.jpg" alt="RIFT LINE 시작 화면: 서버 주소, JOIN SERVER, PRACTICE" loading="lazy" /><figcaption>시작 화면 (서버 주소는 예시 값으로 가림)</figcaption></figure>
+        <figure><img src="images/53-online-join.jpg" alt="OCI 서버에 접속한 화면: HP, 킬/데스, 점수판" loading="lazy" /><figcaption>인터넷으로 OCI 서버 접속 — HP · K/D · 점수판</figcaption></figure>
+      </div>
+      <figure class="screenshot">
+        <img src="images/51-two-clients.jpg" alt="태블릿에서 창 두 개로 접속해 서로를 보는 화면" loading="lazy" />
+        <figcaption>태블릿에서 창 두 개(P3·P4)로 같은 서버에 접속 — 서로를 빨간 캡슐로 보고 점수판도 공유</figcaption>
+      </figure>
+      <figure class="screenshot">
+        <img src="images/52-kill-death.jpg" alt="P3가 P4를 두 번 처치, P4 화면에 YOU DIED" loading="lazy" />
+        <figcaption>서버 판정 결과 — P3 2킬(탄약 11/30), P4 2데스와 사망 화면, 3초 뒤 부활. 양쪽 점수판이 같은 값</figcaption>
+      </figure>
+    </section>
+
+    <section id="server">
+      <h2>8. OCI 서버 배포</h2>
+      <p>새 VM을 만들지 않고, 언리얼 Coin Rush 서버가 이미 돌고 있는 <strong>Always Free E2.1.Micro(1GB, x86_64, Rocky Linux 9)</strong>에 함께 올렸습니다. 먼저 남은 자원을 확인했습니다.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>프로세스</th><th>메모리(RSS)</th><th>비고</th></tr></thead>
+          <tbody>
+            <tr><td><strong>RiftLine 서버 (Unity, 헤드리스)</strong></td><td><strong>약 113MB</strong></td><td>그래픽 Null 장치, 30fps 제한</td></tr>
+            <tr><td>Grafana</td><td>약 188MB</td><td>가장 큼 → 평소엔 꺼 두고 필요할 때만 켜는 대상</td></tr>
+            <tr><td>Prometheus</td><td>약 42~53MB</td><td></td></tr>
+            <tr><td>Coin Rush 서버 (Unreal)</td><td>약 35MB</td><td>UDP 7777</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>CPU도 1/8 OCPU(버스트형)라서 서버 프레임을 <code>Application.targetFrameRate = 30</code>으로 Netcode 틱(30Hz)에 맞추고, systemd로 상한을 걸었습니다.</p>
+<pre><code># /etc/systemd/system/riftline.service (핵심)
+[Service]
+User=riftline                      # 로그인 불가 전용 계정
+WorkingDirectory=/opt/riftline     # /home은 SELinux가 실행을 막아 /opt 사용 (Coin Rush 때 경험)
+ExecStart=/opt/riftline/RiftLineServer.x86_64 -batchmode -nographics -port 7778 -logFile -
+Restart=always
+MemoryHigh=250M
+MemoryMax=350M                     # 서버가 폭주해도 Coin Rush·SSH가 밀리지 않게
+CPUWeight=50
+Nice=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes</code></pre>
+<pre><code>$ journalctl -u riftline | grep RiftLine
+[RiftLine] dedicated server listening on UDP 7778
+
+$ sudo ss -ulnp | grep -E ":777[78]"
+UNCONN 0.0.0.0:7777  users:(("MyProjectServer",...))
+UNCONN 0.0.0.0:7778  users:(("RiftLineServer.",...))</code></pre>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>구간</th><th>설정</th></tr></thead>
+          <tbody>
+            <tr><td>OCI 보안 목록</td><td>수신 UDP 7778 추가</td></tr>
+            <tr><td>서버 nftables</td><td>기존 <code>udp dport 7777 accept comment "ue-server"</code> 아래에 7778 규칙 추가 → <code>nft -c -f</code>로 문법 검사 후 적용 (실패하면 기존 방화벽 유지)</td></tr>
+            <tr><td>DNS</td><td>Cloudflare에 게임용 서브도메인을 <strong>DNS 전용</strong>으로 등록 (프록시는 UDP를 통과시키지 않음)</td></tr>
+            <tr><td>배포 접속</td><td>집 PC 전용 SSH 키를 새로 만들어 등록 (태블릿 키를 복사하지 않음 → 기기별로 따로 폐기 가능)</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="deploy">
+      <h2>9. 배포 자동화</h2>
+      <p>처음에는 압축 → 업로드 → 설치 → 권한 정리 → 재시작을 손으로 했고, 이를 집 PC의 <code>rift.ps1 deploy</code>와 서버의 <code>/usr/local/sbin/riftline-deploy</code>로 나눠 묶었습니다.</p>
+<pre><code>PS&gt; .\rift.ps1 server     # Linux 서버 빌드 (약 1분 30초)
+PS&gt; .\rift.ps1 deploy     # 아래 과정을 한 번에
+[deploy] package 31.0 MB
+RiftLineServer.tar.gz   100%   31MB   5.0MB/s   00:06
+[sudo] password:
+[RiftLine] dedicated server listening on UDP 7778
+service: active</code></pre>
+      <ol>
+        <li>집 PC: <code>tar</code>로 압축 (이름 그대로 배포 금지인 <code>BurstDebugInformation_DoNotShip</code> 제외) → <code>scp</code> 업로드</li>
+        <li>서버: <code>/opt/riftline.new</code>에 먼저 풀고 <strong>권한을 755/644로 정리</strong> → 소유자 <code>root:riftline</code></li>
+        <li>서비스 중지 → 현재 버전을 <code>/opt/riftline.prev</code>로 보관 → 새 버전으로 교체 → <code>restorecon</code>(SELinux 라벨) → 시작</li>
+        <li>최근 로그에서 <code>[RiftLine]</code>·오류 줄과 서비스 상태를 출력</li>
+      </ol>
+<pre><code># 문제가 생기면 직전 버전으로 되돌리기
+sudo systemctl stop riftline &amp;&amp; sudo mv /opt/riftline /opt/riftline.bad \
+  &amp;&amp; sudo mv /opt/riftline.prev /opt/riftline &amp;&amp; sudo systemctl start riftline</code></pre>
+      <div class="note"><strong>Windows에서 만든 tar의 권한 문제</strong>: 첫 수동 배포에서 압축을 풀었더니 폴더가 <code>drwxrwxrwx</code>, 파일이 <code>rw-rw-rw-</code>였습니다. Windows tar에는 리눅스 권한 정보가 없어 "누구나 쓰기 가능"으로 풀린 것입니다. 서버의 다른 계정이 게임 서버 파일을 바꿀 수 있는 상태라서, 배포 스크립트가 교체 전에 항상 권한을 정리하도록 했습니다.</div>
+    </section>
+
+    <section id="mobile">
+      <h2>10. 모바일 · 스토어 빌드</h2>
+      <h3>가로 화면과 크로스플레이</h3>
+      <p>첫 APK는 세로로 실행돼 총이 잘리고 하늘이 화면 절반을 차지했습니다. HUD를 1920×1080 가로 기준으로 만들었기 때문에, 빌드 스크립트에서 <strong>가로 전용(좌·우 자동 회전)</strong>으로 고정했습니다. 화면 버튼은 가상 게임패드라 PC와 같은 코드로 동작하고, 같은 서버에서 태블릿(Windows)과 대전합니다.</p>
+      <figure class="screenshot">
+        <img src="images/54-android-landscape.jpg" alt="Android 가로 화면: 조이스틱, FIRE·JUMP·SWAP·R·II 버튼" loading="lazy" />
+        <figcaption>Android 실기기 — 왼쪽 조이스틱 이동, 오른쪽 드래그 시점, FIRE·JUMP·SWAP·R·II 버튼</figcaption>
+      </figure>
+      <h3>버전 자동 증가</h3>
+      <p>같은 파일 이름(<code>RiftLine-0.1.0.apk</code>)으로 빌드가 쌓여 헷갈리는 문제가 있어, APK·AAB를 빌드할 때마다 <code>Version 0.1.N → 0.1.(N+1)</code>, <code>Bundle Version Code +1</code>로 자동으로 올리도록 했습니다. Version Code는 Android가 업데이트 여부를 판단하고 Play 스토어가 업로드를 받을 때 필수로 증가해야 하는 값입니다.</p>
+      <h3>서명된 AAB와 검증</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>단계</th><th>방법</th><th>결과</th></tr></thead>
+          <tbody>
+            <tr><td>업로드 키 생성</td><td>Unity 내장 JDK의 <code>keytool</code> (PKCS12, RSA 2048, 10000일). 키 폴더는 <code>icacls</code>로 본인·SYSTEM만 접근</td><td>인증서 SHA-256 기록, 키 파일은 별도 백업</td></tr>
+            <tr><td>비밀번호 처리</td><td><code>rift.ps1 aab</code> 실행 시 <code>Read-Host -AsSecureString</code>으로 받아 환경 변수로만 Unity에 전달, 빌드 후 프로젝트 설정에서 지움</td><td>파일·프로젝트에 비밀번호가 남지 않음</td></tr>
+            <tr><td>AAB 빌드</td><td><code>.\rift.ps1 aab</code></td><td><code>RiftLine-0.1.1.aab</code>, 6분 24초</td></tr>
+            <tr><td>규격 검사</td><td><code>bundletool validate</code></td><td>통과</td></tr>
+            <tr><td>APK 변환</td><td><code>bundletool build-apks --mode=universal</code> (업로드 키로 서명)</td><td><code>universal.apk</code> 37.7MB</td></tr>
+            <tr><td>다운로드 크기</td><td><code>bundletool get-size total</code></td><td>36,472,139 바이트(약 34.8MB)</td></tr>
+            <tr><td>서명 확인</td><td>Android SDK <code>apksigner verify --print-certs</code></td><td>v2·v3 서명 true, 인증서 SHA-256이 키스토어 지문과 일치</td></tr>
+            <tr><td>실기기 설치</td><td>디버그 서명 APK 삭제 후 <code>universal.apk</code> 설치</td><td>실행·서버 접속 확인</td></tr>
+          </tbody>
+        </table>
+      </div>
+<pre><code>Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Signer #1 certificate DN: CN=Taeun, O=RiftLine, C=KR
+Signer #1 certificate SHA-256 digest: 9e3c994d...72d28e   ← keytool 지문과 동일</code></pre>
+    </section>
+
     <section id="remote">
-      <h2>7. 원격 작업 방식</h2>
+      <h2>11. 원격 작업 방식</h2>
       <div class="table-wrap">
         <table>
           <thead><tr><th>작업</th><th>방법</th><th>원격 데스크톱(RDP)</th></tr></thead>
@@ -346,15 +529,17 @@ PS&gt; .\rift.ps1 win
             <tr><td>설정·씬·빌드</td><td><code>rift.ps1</code> (배치 모드)</td><td>불필요</td></tr>
             <tr><td>결과 확인</td><td>로그 요약, 종료 코드</td><td>불필요</td></tr>
             <tr><td>플레이 테스트</td><td>빌드 zip(37MB)을 VS Code 탐색기에서 다운로드해 태블릿에서 직접 실행</td><td>불필요</td></tr>
+            <tr><td>여러 파일 전달</td><td>zip을 Base64 텍스트로 바꿔 편집기에 한 번 붙여넣고 <code>[Convert]::FromBase64String</code>으로 복원, SHA-256 앞자리로 손상 여부 확인</td><td>불필요</td></tr>
+            <tr><td>서버 배포</td><td>집 PC → OCI 직접 <code>scp</code> (<code>rift.ps1 deploy</code>)</td><td>불필요</td></tr>
             <tr><td>초기 설치</td><td>Unity Hub 로그인·모듈 선택</td><td>최초 1회만</td></tr>
           </tbody>
         </table>
       </div>
-      <p>RDP는 화면을 계속 전송해 테더링 데이터를 많이 쓰지만, 이 방식은 텍스트와 빌드 결과물만 오갑니다. 집 PC는 빌드 서버 역할만 합니다.</p>
+      <p>RDP는 화면을 계속 전송해 테더링 데이터를 많이 쓰지만, 이 방식은 텍스트와 빌드 결과물만 오갑니다. 집 PC는 빌드 서버 역할만 하고, 서버 빌드(31MB)도 태블릿을 거치지 않고 집 PC에서 OCI로 바로 올라갑니다. 원격 터널은 VS Code 앱이 아니라 <strong>Windows 서비스</strong>(<code>code tunnel service install</code>)로 돌려, 앱 업데이트·재부팅에도 연결이 유지되게 했습니다.</p>
     </section>
 
     <section id="trouble">
-      <h2>8. 트러블슈팅</h2>
+      <h2>12. 트러블슈팅</h2>
       <div class="table-wrap">
         <table>
           <thead><tr><th>증상</th><th>원인</th><th>해결</th></tr></thead>
@@ -366,6 +551,13 @@ PS&gt; .\rift.ps1 win
             <tr><td>VS Code에 zip을 끌어다 놨는데 경로만 입력됨</td><td>터미널 위에 놓으면 업로드가 아니라 로컬 경로 문자열이 입력됨. 데스크톱 VS Code에는 "업로드" 메뉴도 없음</td><td>원격 터미널의 <code>code &lt;경로&gt;</code>로 파일을 열어 붙여넣기</td></tr>
             <tr><td>래퍼 출력에 <code>...Exception.cs</code> 줄이 잔뜩 나옴</td><td>빌드 리포트의 파일 이름이 검색어 <code>Exception</code>에 걸림</td><td>검색어를 실제 예외 형식인 <code>Exception:</code>으로 변경</td></tr>
             <tr><td>배치 모드 로그의 <code>Access token is unavailable</code>, <code>Curl error 42</code></td><td>종료 시 온라인 토큰 갱신이 중단됨</td><td>라이선스는 Hub 로그인으로 유효, 무시 (ExitCode 0)</td></tr>
+            <tr><td>Netcode 패키지 추가 후 <code>manifest.json is not valid JSON ... Char: 65279</code></td><td>PowerShell 5.1의 <code>Set-Content -Encoding UTF8</code>이 파일 앞에 BOM을 붙임 (65279 = U+FEFF)</td><td>백업에서 복원 후 <code>[IO.File]::WriteAllText(..., UTF8Encoding $false)</code>로 BOM 없이 한 줄만 삽입</td></tr>
+            <tr><td>데스크톱 VS Code(원격 터널)로 zip 끌어 놓기가 계속 실패</td><td>태블릿에서 원격 탐색기로 드래그 업로드가 동작하지 않음</td><td>zip을 Base64로 바꿔 편집기에 붙여넣고 서버에서 복원 (해시로 검증)</td></tr>
+            <tr><td>서버 로그 <code>NetworkPrefab (NetPlayer) has a duplicate GlobalObjectIdHash</code></td><td>PlayerPrefab은 NetworkManager가 자동 등록하는데 코드에서 한 번 더 등록</td><td>수동 등록 제거</td></tr>
+            <tr><td>서버 빌드 직후 Windows 빌드가 1초 만에 실패: <code>Dedicated Server support for Win is not installed</code></td><td>서버 빌드의 <code>-standaloneBuildSubtarget Server</code>가 프로젝트에 남아 Windows도 "서버"로 빌드하려 함</td><td>클라이언트 빌드에 <code>StandaloneBuildSubtarget.Player</code>를 명시 → 빌드 순서와 무관해짐</td></tr>
+            <tr><td>OCI에 푼 서버 파일이 누구나 쓰기 가능(777/666)</td><td>Windows tar에 리눅스 권한 정보가 없음</td><td>배포 스크립트에서 755/644·소유자 정리 후 교체</td></tr>
+            <tr><td><code>keytool -printcert -jarfile</code>로 APK 서명이 안 보임</td><td>Min API 26이라 v1(JAR) 서명 없이 v2/v3만 들어감</td><td>SDK의 <code>apksigner verify --print-certs</code>로 확인</td></tr>
+            <tr><td>VS Code 원격 터널이 <code>WebSocket close 1006</code>으로 끊김</td><td>집 PC VS Code가 자동 업데이트로 재시작되며 앱 안의 터널이 다시 뜸. 서비스로 바꿀 때도 이전 터널의 잠금이 남아 시작 단계에서 멈춤</td><td><code>code tunnel kill</code> → 직접 실행으로 정상 확인 → 서비스로 재등록</td></tr>
           </tbody>
         </table>
       </div>
@@ -376,12 +568,12 @@ PS&gt; .\rift.ps1 win
     </section>
 
     <section id="next">
-      <h2>9. 남은 과제</h2>
+      <h2>13. 남은 과제</h2>
       <ul>
-        <li>Netcode for GameObjects + Unity Transport로 멀티플레이 — 사격 판정은 서버 레이캐스트로 확정</li>
-        <li>Linux ARM64 서버(IL2CPP) 빌드를 OCI A1 VM에 배포 — systemd, firewalld·OCI 보안 목록 UDP 7778 (언리얼 서버 7777과 공존)</li>
-        <li>APK 휴대폰 설치·PC↔모바일 크로스플레이, 업로드 키스토어로 서명한 AAB를 bundletool로 검증</li>
+        <li>지연 보정(lag compensation) — 지금은 서버의 현재 위치로 판정해 지연이 큰 쪽은 앞을 겨눠야 함</li>
+        <li>닉네임, 킬 피드, 라운드 시간제와 결과 화면</li>
         <li>총 모델 전용 오버레이 카메라(벽에 붙으면 총구가 파고드는 문제), 효과음</li>
+        <li>OCI 모니터링(node_exporter)에 RiftLine 접속자 수 지표 추가, Grafana 상시 실행 정리</li>
       </ul>
     </section>
   </main>
