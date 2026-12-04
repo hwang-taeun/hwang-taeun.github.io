@@ -1,0 +1,20 @@
+---
+# 사이트 검색(assets/search.js)이 읽는 페이지 주소 목록 — 자동 생성, 직접 고칠 필요 없음
+#  - projects/ , skills/ 아래 모든 .html (머리말이 없는 페이지도 포함)
+#  - skill.html , projects.html (상세 페이지가 없는 항목을 찾기 위해)
+layout: null
+---
+{%- assign urls = "/skill.html,/projects.html" | split: "," -%}
+{%- for p in site.pages -%}
+  {%- if p.url contains "/projects/" or p.url contains "/skills/" -%}
+    {%- assign urls = urls | push: p.url -%}
+  {%- endif -%}
+{%- endfor -%}
+{%- for f in site.static_files -%}
+  {%- if f.extname == ".html" -%}
+    {%- if f.relative_path contains "/projects/" or f.relative_path contains "/skills/" -%}
+      {%- assign urls = urls | push: f.relative_path -%}
+    {%- endif -%}
+  {%- endif -%}
+{%- endfor -%}
+{{ urls | uniq | jsonify }}

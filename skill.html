@@ -138,6 +138,7 @@ basics:
     }
   </style>
   <link rel="stylesheet" href="assets/side-toc.css" />
+  <link rel="stylesheet" href="/assets/search.css" />
 </head>
 <body>
   {% assign linked_pages = site.pages | where_exp: "p", "p.skill_group != nil" %}
@@ -171,6 +172,7 @@ basics:
         <p class="tagline">시스템 인프라 운영 관리자</p>
         <h1>황태운의 스킬 상세</h1>
         <p class="lead">실제 운영 환경에서 사용한 기술 스택입니다. 마지막 "AI 활용"은 운영 업무에 AI를 붙여 보거나 직접 학습·평가해 본 항목입니다.</p>
+        <div class="site-search" data-index="/search.json"></div>
       </header>
 
       <section>
@@ -203,5 +205,6 @@ basics:
   </footer>
 
   <script src="assets/side-toc.js"></script>
+  <script src="/assets/search.js" defer></script>
 </body>
 </html>
